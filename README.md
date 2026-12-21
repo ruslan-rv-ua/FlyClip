@@ -118,7 +118,7 @@ You do **not** need to delete FlyClip in SandFly before updating: importing a ne
 
 ## Building and testing from source
 
-Requires **Go 1.27+** on Windows (`CGO_ENABLED=0`; uses pure-Go standard library and Win32 syscalls with zero external Go dependencies).
+Requires **Go 1.27+** on Windows (`CGO_ENABLED=0`; uses the pure-Go standard library and Win32 syscalls; the only external Go module is the small pure-Go QR encoder `rsc.io/qr`).
 
 Build the GUI binary (`-H windowsgui`, no console window):
 
