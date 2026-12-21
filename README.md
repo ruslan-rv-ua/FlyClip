@@ -82,8 +82,8 @@ Make sure your Windows PC and Android phone are connected to the same home Wi-Fi
 ### Option 1: Over Wi-Fi with a 4-digit PIN (recommended)
 
 1. Open **FlyClip Settings** on Windows (right-click the tray icon → **Open settings**, or run `FlyClip.exe` again).
-2. In the **SandFly plugin (`flyclip.lua`)** section, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Send plugin to phone over Wi-Fi**.
-3. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session closes immediately.
+2. In the **SandFly plugin (`flyclip.lua`)** section, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Transfer plugin to phone over Wi-Fi**. A window opens over the page with the phone address, the 4-digit code, and the time left. To stop the transfer early, press **Cancel Wi-Fi transfer** in it or the Escape key.
+3. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session and the window on the PC close immediately.
 4. On Android, open **SandFly Settings → Scripts → Import script**, select `flyclip.lua` from `Downloads`, and confirm **Install** (keep the `clipboard`, `speech`, and `java` permissions enabled). Your PC's IP, port, and token are already configured — no manual typing required.
 5. Go to **SandFly Settings → Commands → Scripts** and bind **FlyClip: Send to PC** and **FlyClip: Get from PC** to your preferred gestures or keyboard shortcuts (both commands support `overKeyboard = true`).
 

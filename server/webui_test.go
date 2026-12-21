@@ -506,3 +506,87 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	}
 }
 
+func TestWebUIPairingDialogMarkup(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+
+	getIndex := func() string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		ui.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / status = %d, want 200", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	openingTag := func(body, prefix string) string {
+		t.Helper()
+		start := strings.Index(body, prefix)
+		if start < 0 {
+			t.Fatalf("GET / HTML missing %q", prefix)
+		}
+		end := strings.Index(body[start:], ">")
+		if end < 0 {
+			t.Fatalf("unterminated tag %q", prefix)
+		}
+		return body[start : start+end+1]
+	}
+
+	// No transfer: the dialog is rendered closed and the start button is shown.
+	idle := getIndex()
+	if tag := openingTag(idle, `<dialog id="pairing-dialog"`); strings.Contains(tag, " open") {
+		t.Errorf("inactive transfer must render the dialog closed: %s", tag)
+	}
+	if tag := openingTag(idle, `<form id="pairing-start-form"`); strings.Contains(tag, "hidden") {
+		t.Errorf("inactive transfer must show the start button: %s", tag)
+	}
+
+	// Active transfer: the dialog is rendered open (the no-JS fallback; app.js reopens it as a
+	// modal) with a title and a description that carries the address and the digit-by-digit
+	// code, and the start button is hidden, because starting again would replace the code.
+	snap, err := ui.pairing.Start()
+	if err != nil {
+		t.Fatalf("pairing.Start: %v", err)
+	}
+	active := getIndex()
+	dialogTag := openingTag(active, `<dialog id="pairing-dialog"`)
+	for _, want := range []string{
+		` open`,
+		`aria-labelledby="pairing-active-heading"`,
+		`aria-describedby="pairing-steps pairing-dialog-desc"`,
+	} {
+		if !strings.Contains(dialogTag, want) {
+			t.Errorf("active dialog tag %s missing %q", dialogTag, want)
+		}
+	}
+	if tag := openingTag(active, `<form id="pairing-start-form"`); !strings.Contains(tag, "hidden") {
+		t.Errorf("active transfer must hide the start button: %s", tag)
+	}
+	if tag := openingTag(active, `<p id="pairing-dialog-desc"`); !strings.Contains(tag, "hidden") {
+		t.Errorf("the dialog description must stay out of the reading order: %s", tag)
+	}
+	for _, want := range []string{
+		`<h3 id="pairing-active-heading">Тимчасова передача по Wi-Fi активна</h3>`,
+		`<p id="pairing-steps"`,
+		`<span id="pairing-desc-url">http://192.168.1.42:8765</span>`,
+		`<span id="pairing-desc-pin">Одноразовий код: ` + snap.PINSpaced + `</span>`,
+		`id="pairing-dialog-status"`,
+	} {
+		if !strings.Contains(active, want) {
+			t.Errorf("active dialog missing %q", want)
+		}
+	}
+
+	// The cancel button is a regular-size button at the end of the dialog, after the code and the timer.
+	cancelTag := openingTag(active, `<button type="submit" id="pairing-cancel-btn"`)
+	if strings.Contains(cancelTag, "btn-compact") || !strings.Contains(cancelTag, `aria-keyshortcuts="Escape"`) {
+		t.Errorf("cancel button tag = %s, want a regular-size button with aria-keyshortcuts=\"Escape\"", cancelTag)
+	}
+	last := -1
+	for _, marker := range []string{`id="pairing-pin"`, `id="pairing-remaining"`, `id="pairing-attempts"`, `id="pairing-cancel-btn"`, `</dialog>`} {
+		idx := strings.Index(active, marker)
+		if idx <= last {
+			t.Fatalf("%q (at %d) must come after the previous marker (at %d) in the dialog", marker, idx, last)
+		}
+		last = idx
+	}
+}

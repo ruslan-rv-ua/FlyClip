@@ -19,8 +19,10 @@
   const pairingStartBtn = document.getElementById("pairing-start-btn");
   const pairingStartIPInput = document.getElementById("pairing-start-ip");
   const pairingCancelForm = document.getElementById("pairing-cancel-form");
-  const pairingCancelBtn = document.getElementById("pairing-cancel-btn");
-  const pairingPanel = document.getElementById("pairing-active-panel");
+  const pairingDialog = document.getElementById("pairing-dialog");
+  const pairingDialogStatus = document.getElementById("pairing-dialog-status");
+  const pairingDescURL = document.getElementById("pairing-desc-url");
+  const pairingDescPIN = document.getElementById("pairing-desc-pin");
   const pairingURLRow = document.getElementById("pairing-url-row");
   const pairingURLCode = document.getElementById("pairing-url");
   const pairingURLUnavailable = document.getElementById("pairing-url-unavailable");
@@ -33,6 +35,10 @@
   let pairingRemainingSec = pluginCard ? Number(pluginCard.getAttribute("data-pairing-remaining") || "0") : 0;
   let pairingCountdownTimer = null;
   let pairingPollTimer = null;
+  // The dialog is open exactly while a transfer is active: true once showModal() has run.
+  let pairingDialogIsModal = false;
+  let pairingCancelInFlight = false;
+  const canShowModal = Boolean(pairingDialog && typeof pairingDialog.showModal === "function");
 
   const copiedTimers = new WeakMap();
 
@@ -40,15 +46,30 @@
     tokenWarningRegion && tokenWarningRegion.children.length > 0
   );
 
+  // While the modal transfer dialog is open the rest of the page is inert, and screen readers
+  // ignore its live region, so messages go to the dialog's own status region instead.
+  function currentStatusRegion() {
+    if (isPairingDialogShown() && pairingDialogStatus) {
+      return pairingDialogStatus;
+    }
+    return statusRegion;
+  }
+
+  // The open attribute is set both by showModal() and by the server-rendered no-JS fallback.
+  function isPairingDialogShown() {
+    return Boolean(pairingDialog && pairingDialog.hasAttribute("open"));
+  }
+
   function announceStatus(text, isError) {
-    if (!statusRegion) return;
-    statusRegion.textContent = "";
+    const region = currentStatusRegion();
+    if (!region) return;
+    region.textContent = "";
     const p = document.createElement("p");
     p.className = "status-banner " + (isError ? "status-error" : "status-ok");
     p.textContent = text;
     // Brief reflow ensures screen readers re-announce identical repeated messages (e.g. Copy twice).
     requestAnimationFrame(function () {
-      statusRegion.appendChild(p);
+      region.appendChild(p);
     });
   }
 
@@ -211,7 +232,7 @@
           updateSelectedPluginIPUI();
         }
         if (data.pairing_closed) {
-          hidePairingPanel();
+          hidePairing();
         }
         if (data.reload) {
           const url = new URL(window.location.href);
@@ -256,10 +277,44 @@
         ? "/download/flyclip.lua?ip=" + encodeURIComponent(ip)
         : "/download/flyclip.lua";
     }
-    if (pairingPanel && !pairingPanel.hidden && ip && pairingURLCode && pairingURLRow) {
-      pairingURLCode.textContent = "http://" + ip + ":" + currentLANPort;
+    if (isPairingDialogShown() && ip && pairingURLCode && pairingURLRow) {
+      const phoneURL = "http://" + ip + ":" + currentLANPort;
+      pairingURLCode.textContent = phoneURL;
       pairingURLRow.hidden = false;
       if (pairingURLUnavailable) pairingURLUnavailable.hidden = true;
+      if (pairingDescURL) pairingDescURL.textContent = phoneURL;
+    }
+  }
+
+  function openPairingDialog() {
+    if (!pairingDialog) return;
+    if (canShowModal) {
+      if (pairingDialogIsModal) return;
+      if (pairingDialog.open) {
+        // Server-rendered in-place fallback (page loaded during a transfer): reopen it as a modal.
+        pairingDialog.close();
+      }
+      // Focus moves to the first button inside; screen readers announce the dialog title and
+      // its description (the steps, the address and the digit-by-digit code).
+      pairingDialog.showModal();
+      pairingDialogIsModal = true;
+      return;
+    }
+    // Browsers without <dialog> support: show it in place, like the no-JS fallback.
+    if (!isPairingDialogShown()) {
+      pairingDialog.setAttribute("open", "");
+      const firstButton = pairingDialog.querySelector("button");
+      if (firstButton) firstButton.focus();
+    }
+  }
+
+  function closePairingDialog() {
+    pairingDialogIsModal = false;
+    if (!isPairingDialogShown()) return;
+    if (typeof pairingDialog.close === "function") {
+      pairingDialog.close();
+    } else {
+      pairingDialog.removeAttribute("open");
     }
   }
 
@@ -274,21 +329,29 @@
     }
   }
 
-  function hidePairingPanel() {
+  function hidePairing() {
     stopPairingTimers();
+    // Reset before closing: the dialog's close event then knows there is nothing to cancel.
     watchedSessionID = 0;
     pairingRemainingSec = 0;
-    if (pairingPanel) {
-      pairingPanel.hidden = true;
+    // Show the start button again before the dialog closes, so focus can return to it.
+    if (pairingStartForm) {
+      pairingStartForm.hidden = false;
     }
+    closePairingDialog();
     if (pairingPINCode) {
       pairingPINCode.textContent = "";
       pairingPINCode.removeAttribute("aria-label");
+    }
+    if (pairingDescPIN) {
+      pairingDescPIN.textContent = "";
     }
   }
 
   function applyPairingPayload(data) {
     if (!data || !data.status) return;
+    // A status poll sent before a cancel request must not reopen the dialog.
+    if (pairingCancelInFlight) return;
     if (data.lan_port) {
       currentLANPort = Number(data.lan_port);
     }
@@ -296,17 +359,23 @@
     const st = data.status;
     if (!st.active) {
       const wasWatching = watchedSessionID > 0 && st.session_id === watchedSessionID;
-      hidePairingPanel();
+      hidePairing();
       if (wasWatching && data.outcome_message) {
-        announceStatus(data.outcome_message, Boolean(data.outcome_is_error));
         if (pairingStartBtn) {
           pairingStartBtn.focus();
         }
+        announceStatus(data.outcome_message, Boolean(data.outcome_is_error));
       }
       return;
     }
 
-    watchedSessionID = Number(st.session_id || 0);
+    const sessionID = Number(st.session_id || 0);
+    if (sessionID !== watchedSessionID) {
+      // A new transfer: drop messages left over from the previous one.
+      if (pairingDialogStatus) pairingDialogStatus.textContent = "";
+      if (statusRegion) statusRegion.textContent = "";
+    }
+    watchedSessionID = sessionID;
     pairingRemainingSec = Number(st.remaining_seconds || 0);
 
     if (pairingURLCode && pairingURLRow && pairingURLUnavailable) {
@@ -320,11 +389,17 @@
         pairingURLUnavailable.hidden = false;
       }
     }
+    if (pairingDescURL) {
+      pairingDescURL.textContent = data.url || data.url_unavailable || "";
+    }
     if (pairingPINCode) {
       pairingPINCode.textContent = st.pin || "";
       if (data.pin_aria) {
         pairingPINCode.setAttribute("aria-label", data.pin_aria);
       }
+    }
+    if (pairingDescPIN) {
+      pairingDescPIN.textContent = data.pin_aria || "";
     }
     if (pairingRemainingEl) {
       pairingRemainingEl.textContent = formatMMSS(pairingRemainingSec);
@@ -332,10 +407,51 @@
     if (pairingAttemptsEl) {
       pairingAttemptsEl.textContent = String(st.attempts_remaining);
     }
-    if (pairingPanel) {
-      pairingPanel.hidden = false;
+    // Open first, so the dialog remembers the start button and returns focus to it on close.
+    openPairingDialog();
+    if (pairingStartForm) {
+      // Starting again during a transfer would silently replace the code: cancel first.
+      pairingStartForm.hidden = true;
     }
     startPairingTimers();
+  }
+
+  async function cancelPairing(reopenOnFailure) {
+    if (pairingCancelInFlight || !csrfInput) return;
+    pairingCancelInFlight = true;
+    let data = null;
+    let failure = "";
+    try {
+      const resp = await fetch("/api/pairing/cancel", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "X-CSRF-Token": csrfInput.value,
+        },
+      });
+      data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        failure = data.message || msg.requestFailed || "Error";
+      }
+    } catch (_) {
+      failure = msg.requestFailed || "Error";
+    } finally {
+      pairingCancelInFlight = false;
+    }
+
+    if (failure) {
+      // The code may still work on the phone: keep the dialog open and show the error inside it.
+      if (reopenOnFailure && watchedSessionID > 0) {
+        openPairingDialog();
+      }
+      announceStatus(failure, true);
+      return;
+    }
+    hidePairing();
+    if (pairingStartBtn) {
+      pairingStartBtn.focus();
+    }
+    announceStatus((data && data.message) || "", false);
   }
 
   async function pollPairingStatus() {
@@ -398,10 +514,10 @@
           return;
         }
         applyPairingPayload(data);
-        if (pairingPanel) {
-          pairingPanel.focus();
+        // The modal dialog announces its title, the address and the code by itself.
+        if (!pairingDialogIsModal) {
+          announceStatus(data.message || "", false);
         }
-        announceStatus(data.message || "", false);
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
@@ -411,36 +527,31 @@
   }
 
   if (pairingCancelForm && csrfInput) {
-    pairingCancelForm.addEventListener("submit", async function (event) {
+    pairingCancelForm.addEventListener("submit", function (event) {
       event.preventDefault();
-      if (pairingCancelBtn) pairingCancelBtn.disabled = true;
-      try {
-        const resp = await fetch("/api/pairing/cancel", {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "X-CSRF-Token": csrfInput.value,
-          },
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) {
-          announceStatus(data.message || msg.requestFailed || "Error", true);
-          return;
-        }
-        hidePairingPanel();
-        if (pairingStartBtn) {
-          pairingStartBtn.focus();
-        }
-        announceStatus(data.message || "", false);
-      } catch (_) {
-        announceStatus(msg.requestFailed || "Error", true);
-      } finally {
-        if (pairingCancelBtn) pairingCancelBtn.disabled = false;
+      cancelPairing(false);
+    });
+  }
+
+  if (pairingDialog && canShowModal) {
+    pairingDialog.addEventListener("close", function () {
+      if (pairingDialog.hasAttribute("open")) {
+        return; // Reopened right away as a modal (see openPairingDialog).
+      }
+      pairingDialogIsModal = false;
+      if (watchedSessionID > 0) {
+        // Escape closed the dialog while the code still works: cancel the transfer as well,
+        // so the dialog is open exactly as long as the transfer is active.
+        cancelPairing(true);
       }
     });
   }
 
   if (pluginCard && pluginCard.getAttribute("data-pairing-active") === "1" && watchedSessionID > 0) {
+    openPairingDialog();
+    if (pairingStartForm) {
+      pairingStartForm.hidden = true;
+    }
     startPairingTimers();
   }
 })();

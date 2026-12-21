@@ -254,7 +254,7 @@
           {{end}}
 
           <div class="plugin-actions">
-            <form id="pairing-start-form" method="post" action="/pairing/start">
+            <form id="pairing-start-form" method="post" action="/pairing/start" {{if .Pairing.Active}}hidden{{end}}>
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
               <input type="hidden" id="pairing-start-ip" name="ip" value="{{.SelectedPluginIP}}">
               <button type="submit" id="pairing-start-btn" class="btn btn-primary" aria-describedby="plugin-token-note">
@@ -279,18 +279,18 @@
 
           <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
 
-          <div id="pairing-active-panel" class="pairing-panel" tabindex="-1" aria-labelledby="pairing-active-heading" {{if not .Pairing.Active}}hidden{{end}}>
-            <div class="pairing-panel-head">
-              <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
-              <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button type="submit" id="pairing-cancel-btn" class="btn btn-danger btn-compact">
-                  <span>{{.T.PluginWiFiCancel}}</span>
-                </button>
-              </form>
-            </div>
+          <!--
+            The Wi-Fi transfer is shown in a dialog that is open exactly while the transfer is active.
+            With JavaScript, app.js turns it into a modal dialog (showModal) over the page; without
+            JavaScript, the server-rendered open attribute shows it in place inside this card.
+            The hidden #pairing-dialog-desc gives screen readers the address and the digit-by-digit
+            code as the dialog description, so they are announced as soon as the dialog opens.
+          -->
+          <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Active}}open{{end}}>
+            <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
 
-            <p class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
+            <p id="pairing-steps" class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
+            <p id="pairing-dialog-desc" hidden><span id="pairing-desc-url">{{if .Pairing.URL}}{{.Pairing.URL}}{{else}}{{.Pairing.URLUnavailable}}{{end}}</span> <span id="pairing-desc-pin">{{.Pairing.PINAria}}</span></p>
 
             <div class="pairing-grid">
               <div class="pairing-box">
@@ -333,7 +333,23 @@
               <span>{{.T.PairingRemainingLabel}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
               <span>{{.T.PairingAttemptsLabel}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
             </div>
-          </div>
+
+            <!-- While the modal dialog is open the rest of the page is inert, so messages go here. -->
+            <div id="pairing-dialog-status" class="pairing-dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+
+            <div class="pairing-dialog-actions">
+              <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <button type="submit" id="pairing-cancel-btn" class="btn btn-danger" aria-keyshortcuts="Escape">
+                  <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                  <span>{{.T.PluginWiFiCancel}}</span>
+                </button>
+              </form>
+            </div>
+          </dialog>
         </section>
 
         <section class="card card-security" aria-labelledby="security-heading">
