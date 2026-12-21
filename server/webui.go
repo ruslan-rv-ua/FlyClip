@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -38,8 +39,11 @@ type WebUIConfig struct {
 	Localizer         *Localizer
 	LANSwitcher       LANPortSwitcher
 	Pairing           *PairingService
+	Logger            *ActivityLogger
 	Version           string
+	MaxLogLines       int
 	DetectNetwork     func() LANNetworkInfo
+	OpenFolder        func(dir string) error
 	OnLanguageChanged func()
 	ExtraRoutes       func(mux *http.ServeMux) // Extension seam for extra local routes.
 }
@@ -50,11 +54,15 @@ type WebUIServer struct {
 	localizer         *Localizer
 	lanSwitcher       LANPortSwitcher
 	pairing           *PairingService
+	logger            *ActivityLogger
 	version           string
+	maxLogLines       int
 	detectNetwork     func() LANNetworkInfo
+	openFolder        func(dir string) error
 	onLanguageChanged func()
 	csrfToken         string
 	tmpl              *template.Template
+	logTmpl           *template.Template
 	mux               *http.ServeMux
 	httpServer        *http.Server
 	addr              string
@@ -88,6 +96,7 @@ type webUITextView struct {
 	PageTitle              string
 	Subtitle               string
 	VersionLabel           string
+	NavLog                 string
 	StatusSection          string
 	LANIPLabel             string
 	LANIPUnavailable       string
@@ -104,6 +113,8 @@ type webUITextView struct {
 	TokenRegenerate        string
 	TokenShortWarning      string
 	OpenUIOnStartLabel     string
+	VerboseLogLabel        string
+	VerboseLogHint         string
 	LanguageLabel          string
 	LanguageAutoOption     string
 	Save                   string
@@ -133,6 +144,7 @@ type webUIFormView struct {
 	LANPort       string
 	Token         string
 	OpenUIOnStart bool
+	VerboseLog    bool
 	Language      string
 }
 
@@ -164,10 +176,57 @@ type clientMessages struct {
 	CopiedToken       string `json:"copiedToken"`
 	CopiedURL         string `json:"copiedURL"`
 	CopiedPIN         string `json:"copiedPIN"`
+	CopiedLog         string `json:"copiedLog"`
 	CopyFailed        string `json:"copyFailed"`
 	SaveFailed        string `json:"saveFailed"`
 	PairingStartFail  string `json:"pairingStartFailed"`
+	OpenFolderFailed  string `json:"openFolderFailed"`
 	RequestFailed     string `json:"requestFailed"`
+}
+
+type webUILogTextView struct {
+	PageTitle       string
+	Heading         string
+	Subtitle        string
+	VersionLabel    string
+	BackSettings    string
+	SectionHeading  string
+	VerboseBadgeOn  string
+	VerboseBadgeOff string
+	ErrorsOnly      string
+	Refresh         string
+	Copy            string
+	CopyAria        string
+	OpenFolder      string
+}
+
+type webUILogPageData struct {
+	Lang               string
+	Version            string
+	CSRFToken          string
+	VerboseEnabled     bool
+	ErrorsOnly         bool
+	HasEntries         bool
+	EntryCount         int
+	MaxLines           int
+	CountSummary       string
+	EmptyMessage       string
+	LogText            string
+	FlashMessage       string
+	FlashIsError       bool
+	T                  webUILogTextView
+	ClientMessagesJSON template.JS
+}
+
+type logAPIResponse struct {
+	OK             bool     `json:"ok"`
+	Message        string   `json:"message,omitempty"`
+	ErrorsOnly     bool     `json:"errors_only"`
+	VerboseEnabled bool     `json:"verbose_enabled"`
+	Entries        []string `json:"entries"`
+	LogText        string   `json:"log_text"`
+	CountSummary   string   `json:"count_summary"`
+	EmptyMessage   string   `json:"empty_message"`
 }
 
 type settingsAPIResponse struct {
@@ -211,16 +270,38 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse web ui template: %w", err)
 	}
+	logTmpl, err := template.ParseFS(embeddedWebFS, "web/log.html")
+	if err != nil {
+		return nil, fmt.Errorf("parse web ui log template: %w", err)
+	}
 
 	detectNet := cfg.DetectNetwork
 	if detectNet == nil {
 		detectNet = DetectLANNetworkInfo
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = NewActivityLogger(ActivityLoggerConfig{
+			DataDir: cfg.Store.DataDir(),
+			IsVerbose: func() bool {
+				return cfg.Store.Get().VerboseLog
+			},
+		})
+	}
+	openFolder := cfg.OpenFolder
+	if openFolder == nil {
+		openFolder = OpenLocalPath
+	}
+	maxLogLines := cfg.MaxLogLines
+	if maxLogLines <= 0 {
+		maxLogLines = DefaultLogViewLines
 	}
 	pairing := cfg.Pairing
 	if pairing == nil {
 		pairing, err = NewPairingService(PairingConfig{
 			Store:         cfg.Store,
 			Localizer:     cfg.Localizer,
+			Logger:        logger,
 			DetectNetwork: detectNet,
 		})
 		if err != nil {
@@ -237,11 +318,15 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 		localizer:         cfg.Localizer,
 		lanSwitcher:       cfg.LANSwitcher,
 		pairing:           pairing,
+		logger:            logger,
 		version:           ver,
+		maxLogLines:       maxLogLines,
 		detectNetwork:     detectNet,
+		openFolder:        openFolder,
 		onLanguageChanged: cfg.OnLanguageChanged,
 		csrfToken:         csrfToken,
 		tmpl:              tmpl,
+		logTmpl:           logTmpl,
 		mux:               http.NewServeMux(),
 	}
 
@@ -263,6 +348,9 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	s.mux.HandleFunc("POST /api/pairing/cancel", s.handlePairingCancelJSON)
 	s.mux.HandleFunc("POST /pairing/start", s.handlePairingStartForm)
 	s.mux.HandleFunc("POST /pairing/cancel", s.handlePairingCancelForm)
+	s.mux.HandleFunc("GET /log", s.handleLogPage)
+	s.mux.HandleFunc("GET /api/log", s.handleLogJSON)
+	s.mux.HandleFunc("POST /log/open-folder", s.handleOpenLogFolder)
 
 	if cfg.ExtraRoutes != nil {
 		cfg.ExtraRoutes(s.mux)
@@ -282,6 +370,7 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 func (s *WebUIServer) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isAllowedLocalhostHost(r.Host) {
+			s.logger.Warnf("webui: rejected request from %s with non-localhost Host header", r.RemoteAddr)
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -344,6 +433,7 @@ func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 		LANPort:       strconv.Itoa(cfg.LANPort),
 		Token:         cfg.Token,
 		OpenUIOnStart: cfg.OpenUIOnStart,
+		VerboseLog:    cfg.VerboseLog,
 		Language:      cfg.Language,
 	}
 	s.renderIndex(w, http.StatusOK, cfg.Language, form, selectedIP, flashMsg, isErr)
@@ -355,15 +445,18 @@ func (s *WebUIServer) handleDownloadPlugin(w http.ResponseWriter, r *http.Reques
 	host := selectPluginIP(netInfo, r.URL.Query().Get("ip"))
 
 	script, err := PersonalizePlugin(s.localizer, PluginPersonalizationParams{
-		Host:     host,
-		Port:     cfg.LANPort,
-		Token:    cfg.Token,
-		LangPref: cfg.Language,
+		Host:       host,
+		Port:       cfg.LANPort,
+		Token:      cfg.Token,
+		LangPref:   cfg.Language,
+		VerboseLog: cfg.VerboseLog,
 	})
 	if err != nil {
+		s.logger.Errorf("webui: plugin personalization failed: %v", err)
 		http.Error(w, s.localizer.T(cfg.Language, "ui.err_download_failed"), http.StatusInternalServerError)
 		return
 	}
+	s.logger.Infof("webui: personalized flyclip.lua downloaded on PC (bytes=%d, verbose=%t)", len(script), cfg.VerboseLog)
 	writePluginAttachment(w, script)
 }
 
@@ -534,6 +627,7 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 			LANPort:       strconv.Itoa(cfg.LANPort),
 			Token:         cfg.Token,
 			OpenUIOnStart: cfg.OpenUIOnStart,
+			VerboseLog:    cfg.VerboseLog,
 			Language:      cfg.Language,
 		}, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
 		return
@@ -551,6 +645,7 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 		LANPort:       lanPortStr,
 		Token:         newToken,
 		OpenUIOnStart: r.FormValue("open_ui_on_start") != "",
+		VerboseLog:    r.FormValue("verbose_log") != "",
 		Language:      langPref,
 	}
 	s.renderIndex(w, http.StatusOK, cfg.Language, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
@@ -565,6 +660,7 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !s.validCSRF(r) {
+		s.logger.Warnf("webui: rejected POST /settings (invalid CSRF token)")
 		s.respondSettingsError(w, r, wantsJSON, http.StatusForbidden, s.localizer.T(cur.Language, "ui.err_csrf"))
 		return
 	}
@@ -593,6 +689,7 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 	}
 
 	openUIOnStart := r.FormValue("open_ui_on_start") != ""
+	verboseLog := r.FormValue("verbose_log") != ""
 	oldResolvedLang := s.localizer.Resolve(cur.Language)
 	newResolvedLang := s.localizer.Resolve(newLang)
 
@@ -603,12 +700,14 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 			c.LANPort = newPort
 			c.Token = newToken
 			c.OpenUIOnStart = openUIOnStart
+			c.VerboseLog = verboseLog
 			c.Language = newLang
 			return nil
 		})
 		return saveErr
 	})
 	if switchErr != nil {
+		s.logger.Errorf("settings: save or port switch failed (lan_port=%d): %v", newPort, switchErr)
 		if errors.Is(switchErr, ErrLANPortBind) {
 			s.respondSettingsError(w, r, wantsJSON, http.StatusConflict, s.localizer.Tf(cur.Language, "ui.err_port_busy", newPort))
 			return
@@ -616,6 +715,21 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		s.respondSettingsError(w, r, wantsJSON, http.StatusInternalServerError, s.localizer.T(cur.Language, "ui.err_save_failed"))
 		return
 	}
+
+	if !cur.VerboseLog && updated.VerboseLog {
+		s.logger.Infof("settings: verbose diagnostic logging enabled")
+	} else if cur.VerboseLog && !updated.VerboseLog {
+		s.logger.InfoAlwaysf("settings: verbose diagnostic logging disabled")
+	}
+	s.logger.Infof(
+		"settings: saved (lan_port=%d, rebound=%t, token_changed=%t, open_ui_on_start=%t, verbose_log=%t, language=%q)",
+		updated.LANPort,
+		rebound,
+		cur.Token != updated.Token,
+		updated.OpenUIOnStart,
+		updated.VerboseLog,
+		updated.Language,
+	)
 
 	langChanged := cur.Language != updated.Language || oldResolvedLang != newResolvedLang
 	if langChanged && s.onLanguageChanged != nil {
@@ -707,6 +821,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		PageTitle:             s.localizer.T(langPref, "ui.page_title"),
 		Subtitle:              s.localizer.T(langPref, "ui.subtitle"),
 		VersionLabel:          s.localizer.T(langPref, "ui.version_label"),
+		NavLog:                s.localizer.T(langPref, "ui.nav_log"),
 		StatusSection:         s.localizer.T(langPref, "ui.status_section"),
 		LANIPLabel:            s.localizer.T(langPref, "ui.lan_ip_label"),
 		LANIPUnavailable:      s.localizer.T(langPref, "ui.lan_ip_unavailable"),
@@ -723,6 +838,8 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		TokenRegenerate:       s.localizer.T(langPref, "ui.token_regenerate"),
 		TokenShortWarning:     s.localizer.T(langPref, "ui.token_short_warning"),
 		OpenUIOnStartLabel:    s.localizer.T(langPref, "ui.open_ui_on_start_label"),
+		VerboseLogLabel:       s.localizer.T(langPref, "ui.verbose_log_label"),
+		VerboseLogHint:        s.localizer.T(langPref, "ui.verbose_log_hint"),
 		LanguageLabel:         s.localizer.T(langPref, "ui.language_label"),
 		LanguageAutoOption:    s.localizer.Tf(langPref, "ui.language_auto", s.localizer.SystemLocaleName()),
 		Save:                  s.localizer.T(langPref, "ui.save"),
@@ -748,19 +865,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		SecurityP3:            s.localizer.T(langPref, "ui.security_p3"),
 	}
 
-	jsPayload, _ := json.Marshal(clientMessages{
-		TokenShortWarning: tView.TokenShortWarning,
-		TokenRegenerated:  s.localizer.T(langPref, "ui.msg_token_regenerated"),
-		CopiedIP:          s.localizer.T(langPref, "ui.msg_copied_ip"),
-		CopiedPort:        s.localizer.T(langPref, "ui.msg_copied_port"),
-		CopiedToken:       s.localizer.T(langPref, "ui.msg_copied_token"),
-		CopiedURL:         s.localizer.T(langPref, "ui.msg_copied_url"),
-		CopiedPIN:         s.localizer.T(langPref, "ui.msg_copied_pin"),
-		CopyFailed:        s.localizer.T(langPref, "ui.msg_copy_failed"),
-		SaveFailed:        s.localizer.T(langPref, "ui.err_save_failed"),
-		PairingStartFail:  s.localizer.T(langPref, "ui.err_pairing_start"),
-		RequestFailed:     s.localizer.T(langPref, "ui.err_request_failed"),
-	})
+	jsPayload := s.buildClientMessagesJSON(langPref)
 
 	data := webUIPageData{
 		Lang:               resolvedLang,
@@ -862,6 +967,183 @@ func isAllowedLocalhostHost(hostHeader string) bool {
 	}
 	h = strings.Trim(h, "[]")
 	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+func (s *WebUIServer) buildClientMessagesJSON(langPref string) template.JS {
+	jsPayload, _ := json.Marshal(clientMessages{
+		TokenShortWarning: s.localizer.T(langPref, "ui.token_short_warning"),
+		TokenRegenerated:  s.localizer.T(langPref, "ui.msg_token_regenerated"),
+		CopiedIP:          s.localizer.T(langPref, "ui.msg_copied_ip"),
+		CopiedPort:        s.localizer.T(langPref, "ui.msg_copied_port"),
+		CopiedToken:       s.localizer.T(langPref, "ui.msg_copied_token"),
+		CopiedURL:         s.localizer.T(langPref, "ui.msg_copied_url"),
+		CopiedPIN:         s.localizer.T(langPref, "ui.msg_copied_pin"),
+		CopiedLog:         s.localizer.T(langPref, "ui.msg_copied_log"),
+		CopyFailed:        s.localizer.T(langPref, "ui.msg_copy_failed"),
+		SaveFailed:        s.localizer.T(langPref, "ui.err_save_failed"),
+		PairingStartFail:  s.localizer.T(langPref, "ui.err_pairing_start"),
+		OpenFolderFailed:  s.localizer.T(langPref, "ui.err_log_folder_open"),
+		RequestFailed:     s.localizer.T(langPref, "ui.err_request_failed"),
+	})
+	return template.JS(jsPayload)
+}
+
+func isErrorsOnlyParam(raw string) bool {
+	v := strings.TrimSpace(strings.ToLower(raw))
+	return v == "1" || v == "true" || v == "on"
+}
+
+func (s *WebUIServer) buildLogViewState(cfg Config, errorsOnly bool) ([]string, string, string, error) {
+	entries, err := s.logger.ReadEntries(s.maxLogLines, errorsOnly)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if entries == nil {
+		entries = []string{}
+	}
+	countSummary := ""
+	if len(entries) > 0 {
+		countSummary = s.localizer.Tf(cfg.Language, "ui.log_count", len(entries), s.maxLogLines)
+	}
+	emptyKey := "ui.log_empty"
+	if errorsOnly {
+		emptyKey = "ui.log_empty_errors"
+	}
+	emptyMsg := s.localizer.T(cfg.Language, emptyKey)
+	return entries, countSummary, emptyMsg, nil
+}
+
+func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	resolvedLang := s.localizer.Resolve(cfg.Language)
+	errorsOnly := isErrorsOnlyParam(r.URL.Query().Get("errors"))
+
+	flashMsg := strings.TrimSpace(r.URL.Query().Get("status"))
+	flashErr := strings.TrimSpace(r.URL.Query().Get("error"))
+	isErr := false
+	if flashErr != "" {
+		flashMsg = flashErr
+		isErr = true
+	}
+
+	entries, countSummary, emptyMsg, readErr := s.buildLogViewState(cfg, errorsOnly)
+	if readErr != nil && flashMsg == "" {
+		flashMsg = s.localizer.T(cfg.Language, "ui.err_log_read")
+		isErr = true
+	}
+
+	data := webUILogPageData{
+		Lang:           resolvedLang,
+		Version:        s.version,
+		CSRFToken:      s.csrfToken,
+		VerboseEnabled: cfg.VerboseLog,
+		ErrorsOnly:     errorsOnly,
+		HasEntries:     len(entries) > 0,
+		EntryCount:     len(entries),
+		MaxLines:       s.maxLogLines,
+		CountSummary:   countSummary,
+		EmptyMessage:   emptyMsg,
+		LogText:        strings.Join(entries, "\n"),
+		FlashMessage:   flashMsg,
+		FlashIsError:   isErr,
+		T: webUILogTextView{
+			PageTitle:       s.localizer.T(cfg.Language, "ui.log_page_title"),
+			Heading:         s.localizer.T(cfg.Language, "ui.log_heading"),
+			Subtitle:        s.localizer.T(cfg.Language, "ui.log_subtitle"),
+			VersionLabel:    s.localizer.T(cfg.Language, "ui.version_label"),
+			BackSettings:    s.localizer.T(cfg.Language, "ui.log_back_settings"),
+			SectionHeading:  s.localizer.T(cfg.Language, "ui.log_section_heading"),
+			VerboseBadgeOn:  s.localizer.T(cfg.Language, "ui.log_verbose_badge_on"),
+			VerboseBadgeOff: s.localizer.T(cfg.Language, "ui.log_verbose_badge_off"),
+			ErrorsOnly:      s.localizer.T(cfg.Language, "ui.log_errors_only"),
+			Refresh:         s.localizer.T(cfg.Language, "ui.log_refresh"),
+			Copy:            s.localizer.T(cfg.Language, "ui.log_copy"),
+			CopyAria:        s.localizer.T(cfg.Language, "ui.log_copy_aria"),
+			OpenFolder:      s.localizer.T(cfg.Language, "ui.log_open_folder"),
+		},
+		ClientMessagesJSON: s.buildClientMessagesJSON(cfg.Language),
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = s.logTmpl.Execute(w, data)
+}
+
+func (s *WebUIServer) handleLogJSON(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	errorsOnly := isErrorsOnlyParam(r.URL.Query().Get("errors"))
+
+	entries, countSummary, emptyMsg, err := s.buildLogViewState(cfg, errorsOnly)
+	if err != nil {
+		writeJSONResponse(w, http.StatusInternalServerError, logAPIResponse{
+			OK:      false,
+			Message: s.localizer.T(cfg.Language, "ui.err_log_read"),
+		})
+		return
+	}
+
+	writeJSONResponse(w, http.StatusOK, logAPIResponse{
+		OK:             true,
+		ErrorsOnly:     errorsOnly,
+		VerboseEnabled: cfg.VerboseLog,
+		Entries:        entries,
+		LogText:        strings.Join(entries, "\n"),
+		CountSummary:   countSummary,
+		EmptyMessage:   emptyMsg,
+	})
+}
+
+func (s *WebUIServer) handleOpenLogFolder(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
+
+	if err := r.ParseForm(); err != nil {
+		s.respondOpenLogFolder(w, r, wantsJSON, false, http.StatusBadRequest, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
+		return
+	}
+	errorsOnly := isErrorsOnlyParam(r.FormValue("errors"))
+
+	if !s.validCSRF(r) {
+		s.logger.Warnf("webui: rejected POST /log/open-folder (invalid CSRF token)")
+		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusForbidden, s.localizer.T(cfg.Language, "ui.err_csrf"), true)
+		return
+	}
+
+	dataDir := s.store.DataDir()
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		s.logger.Errorf("webui: failed to prepare log folder %s: %v", dataDir, err)
+		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
+		return
+	}
+
+	if err := s.openFolder(dataDir); err != nil {
+		s.logger.Errorf("webui: failed to open log folder %s: %v", dataDir, err)
+		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
+		return
+	}
+
+	s.logger.Infof("webui: opened log folder in File Explorer")
+	s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusOK, s.localizer.T(cfg.Language, "ui.msg_log_folder_opened"), false)
+}
+
+func (s *WebUIServer) respondOpenLogFolder(w http.ResponseWriter, r *http.Request, wantsJSON, errorsOnly bool, statusCode int, message string, isError bool) {
+	if wantsJSON {
+		writeJSONResponse(w, statusCode, map[string]any{
+			"ok":      !isError,
+			"message": message,
+		})
+		return
+	}
+	q := url.Values{}
+	if errorsOnly {
+		q.Set("errors", "1")
+	}
+	if isError {
+		q.Set("error", message)
+	} else {
+		q.Set("status", message)
+	}
+	http.Redirect(w, r, "/log?"+q.Encode(), http.StatusSeeOther)
 }
 
 func writeJSONResponse(w http.ResponseWriter, statusCode int, payload any) {

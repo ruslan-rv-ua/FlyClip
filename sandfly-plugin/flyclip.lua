@@ -57,6 +57,7 @@ local POLL_INTERVAL_MS = 25
 local MAX_FRAME_BYTES = 1024 * 1024 -- 1 MiB, matches FlyClip Go server
 local READ_BUFFER_BYTES = 4096
 local FALLBACK_LOCALE = 'en'
+local VERBOSE_LOG = false -- flyclip:verbose-log
 
 local OVERLAY_FOCUS_TIMEOUT_MS = 450
 local OVERLAY_ALT_IM_FALLBACK_MS = 150
@@ -152,6 +153,16 @@ end
 local function log_warn(...)
   if sf.log and sf.log.warn then
     sf.log.warn(...)
+  end
+end
+
+local function log_verbose(...)
+  if not VERBOSE_LOG or not sf.log then
+    return
+  end
+  local fn = sf.log.info or sf.log.debug or sf.log.warn
+  if fn then
+    fn(...)
   end
 end
 
@@ -397,6 +408,7 @@ local function tcp_exchange(host, port, frame_bytes)
   end
 
   -- 1. Resolve address & open non-blocking SocketChannel.
+  log_verbose('tcp: connecting to', host .. ':' .. tostring(port), 'request_bytes=' .. tostring(#frame_bytes))
   local addr_ok, addr = pcall(java.new, InetSocketAddress, host, port)
   if not addr_ok or not addr then
     log_warn('Address resolution failed:', tostring(addr))
@@ -432,6 +444,7 @@ local function tcp_exchange(host, port, frame_bytes)
       return finish(nil, classify_io_error(connected))
     end
     if connected then
+      log_verbose('tcp: connected to', host .. ':' .. tostring(port))
       break
     end
     if is_timed_out() then
@@ -536,6 +549,7 @@ local function tcp_exchange(host, port, frame_bytes)
     return finish(nil, 'bad_response')
   end
 
+  log_verbose('tcp: received response bytes=' .. tostring(total_bytes))
   return finish(table.concat(chunks), nil)
 end
 
@@ -753,11 +767,19 @@ local function read_clipboard_via_overlay_focus()
   end
 
   if type(result_text) == 'string' and result_text ~= '' then
+    log_verbose('clipboard: overlay focus read ok bytes=' .. tostring(#result_text))
     return result_text
   end
   if not confirmed_empty then
-    return read_clipboard_history_fallback(service)
+    local fb_text = read_clipboard_history_fallback(service)
+    if type(fb_text) == 'string' and fb_text ~= '' then
+      log_verbose('clipboard: fallback history read ok bytes=' .. tostring(#fb_text))
+    else
+      log_verbose('clipboard: overlay focus did not acquire text')
+    end
+    return fb_text
   end
+  log_verbose('clipboard: overlay focus confirmed empty clipboard')
   return nil
 end
 
@@ -768,9 +790,11 @@ local function read_android_clipboard()
     return nil, 'clipboard_permission'
   end
   if type(text) == 'string' and text ~= '' then
+    log_verbose('clipboard: direct read ok bytes=' .. tostring(#text))
     return text, nil
   end
 
+  log_verbose('clipboard: direct read empty, trying overlay focus')
   local focused_text = read_clipboard_via_overlay_focus()
   if type(focused_text) == 'string' and focused_text ~= '' then
     return focused_text, nil
@@ -798,12 +822,15 @@ end
 local function handle_send_to_pc()
   local cfg, cfg_err = read_connection_config()
   if not cfg then
+    log_verbose('send_to_pc: configuration incomplete (' .. tostring(cfg_err) .. ')')
     announce(cfg_err)
     return
   end
 
+  log_verbose('send_to_pc: started target=' .. cfg.host .. ':' .. tostring(cfg.port))
   local text, clip_err = read_android_clipboard()
   if not text then
+    log_verbose('send_to_pc: aborted (' .. tostring(clip_err) .. ')')
     announce(clip_err)
     return
   end
@@ -814,12 +841,14 @@ local function handle_send_to_pc()
     text = text,
   })
   if not frame then
+    log_verbose('send_to_pc: frame rejected (' .. tostring(frame_err) .. ', text_bytes=' .. tostring(#text) .. ')')
     announce(frame_err)
     return
   end
 
   local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
   if not raw_resp then
+    log_verbose('send_to_pc: network exchange failed (' .. tostring(net_err) .. ')')
     announce(net_err)
     return
   end
@@ -832,6 +861,7 @@ local function handle_send_to_pc()
   end
 
   if resp.ok == true then
+    log_verbose('send_to_pc: completed ok sent_bytes=' .. tostring(#text))
     announce('sent')
   else
     log_warn('Server rejected set:', tostring(resp.error))
@@ -842,10 +872,12 @@ end
 local function handle_get_from_pc()
   local cfg, cfg_err = read_connection_config()
   if not cfg then
+    log_verbose('get_from_pc: configuration incomplete (' .. tostring(cfg_err) .. ')')
     announce(cfg_err)
     return
   end
 
+  log_verbose('get_from_pc: started target=' .. cfg.host .. ':' .. tostring(cfg.port))
   local frame, frame_err = encode_frame({
     op = 'get',
     token = cfg.token,
@@ -857,6 +889,7 @@ local function handle_get_from_pc()
 
   local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
   if not raw_resp then
+    log_verbose('get_from_pc: network exchange failed (' .. tostring(net_err) .. ')')
     announce(net_err)
     return
   end
@@ -875,6 +908,7 @@ local function handle_get_from_pc()
   end
 
   if type(resp.text) ~= 'string' or resp.text == '' then
+    log_verbose('get_from_pc: PC clipboard empty')
     announce('pc_clipboard_empty')
     return
   end
@@ -891,6 +925,7 @@ local function handle_get_from_pc()
     return
   end
 
+  log_verbose('get_from_pc: completed ok received_bytes=' .. tostring(#resp.text))
   announce('received')
 end
 

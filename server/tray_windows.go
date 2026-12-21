@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"unicode/utf16"
@@ -50,6 +51,7 @@ const (
 
 	cmdOpenSettings = 1001
 	cmdExit         = 1002
+	cmdOpenLog      = 1003
 )
 
 var (
@@ -136,6 +138,7 @@ type notifyIconDataW struct {
 type TrayLabels struct {
 	Tooltip      string
 	OpenSettings string
+	OpenLog      string
 	Exit         string
 }
 
@@ -143,6 +146,7 @@ type TrayLabels struct {
 type TrayConfig struct {
 	LabelsProvider func() TrayLabels
 	OnOpenSettings func()
+	OnOpenLog      func()
 	OnExit         func()
 }
 
@@ -150,6 +154,7 @@ type TrayConfig struct {
 type WindowsTray struct {
 	labelsProvider func() TrayLabels
 	onOpenSettings func()
+	onOpenLog      func()
 	onExit         func()
 
 	mu               sync.Mutex
@@ -176,6 +181,7 @@ func NewWindowsTray(cfg TrayConfig) (*WindowsTray, error) {
 	return &WindowsTray{
 		labelsProvider: cfg.LabelsProvider,
 		onOpenSettings: cfg.OnOpenSettings,
+		onOpenLog:      cfg.OnOpenLog,
 		onExit:         cfg.OnExit,
 	}, nil
 }
@@ -391,6 +397,45 @@ func (t *WindowsTray) newNotifyIconData(tooltip string) notifyIconDataW {
 	return nid
 }
 
+func (t *WindowsTray) buildPopupMenu() uintptr {
+	hMenu, _, _ := procCreatePopupMenu.Call()
+	if hMenu == 0 {
+		return 0
+	}
+
+	labels := t.labelsProvider()
+	openPtr, _ := syscall.UTF16PtrFromString(labels.OpenSettings)
+	procAppendMenuW.Call(hMenu, mfString, cmdOpenSettings, uintptr(unsafe.Pointer(openPtr)))
+
+	if strings.TrimSpace(labels.OpenLog) != "" {
+		openLogPtr, _ := syscall.UTF16PtrFromString(labels.OpenLog)
+		procAppendMenuW.Call(hMenu, mfString, cmdOpenLog, uintptr(unsafe.Pointer(openLogPtr)))
+	}
+
+	exitPtr, _ := syscall.UTF16PtrFromString(labels.Exit)
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	procAppendMenuW.Call(hMenu, mfString, cmdExit, uintptr(unsafe.Pointer(exitPtr)))
+	return hMenu
+}
+
+func (t *WindowsTray) dispatchMenuCommand(cmd uintptr) {
+	switch cmd {
+	case cmdOpenSettings:
+		if t.onOpenSettings != nil {
+			go t.onOpenSettings()
+		}
+	case cmdOpenLog:
+		if t.onOpenLog != nil {
+			go t.onOpenLog()
+		}
+	case cmdExit:
+		if t.onExit != nil {
+			go t.onExit()
+		}
+		t.Quit()
+	}
+}
+
 func (t *WindowsTray) showContextMenu(anchorWParam uintptr) {
 	t.mu.Lock()
 	hwnd := t.hwnd
@@ -400,19 +445,11 @@ func (t *WindowsTray) showContextMenu(anchorWParam uintptr) {
 		return
 	}
 
-	hMenu, _, _ := procCreatePopupMenu.Call()
+	hMenu := t.buildPopupMenu()
 	if hMenu == 0 {
 		return
 	}
 	defer procDestroyMenu.Call(hMenu)
-
-	labels := t.labelsProvider()
-	openPtr, _ := syscall.UTF16PtrFromString(labels.OpenSettings)
-	exitPtr, _ := syscall.UTF16PtrFromString(labels.Exit)
-
-	procAppendMenuW.Call(hMenu, mfString, cmdOpenSettings, uintptr(unsafe.Pointer(openPtr)))
-	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
-	procAppendMenuW.Call(hMenu, mfString, cmdExit, uintptr(unsafe.Pointer(exitPtr)))
 
 	var pt winPoint
 	if useV4 && anchorWParam != 0 {
@@ -433,17 +470,7 @@ func (t *WindowsTray) showContextMenu(anchorWParam uintptr) {
 	)
 	procPostMessageW.Call(hwnd, wmNull, 0, 0)
 
-	switch cmd {
-	case cmdOpenSettings:
-		if t.onOpenSettings != nil {
-			go t.onOpenSettings()
-		}
-	case cmdExit:
-		if t.onExit != nil {
-			go t.onExit()
-		}
-		t.Quit()
-	}
+	t.dispatchMenuCommand(cmd)
 }
 
 func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {

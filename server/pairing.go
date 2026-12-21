@@ -55,6 +55,7 @@ type pairingVerifyResult struct {
 type PairingConfig struct {
 	Store         *ConfigStore
 	Localizer     *Localizer
+	Logger        *ActivityLogger
 	DetectNetwork func() LANNetworkInfo
 	TTL           time.Duration
 	MaxAttempts   int
@@ -67,6 +68,7 @@ type PairingConfig struct {
 type PairingService struct {
 	store         *ConfigStore
 	localizer     *Localizer
+	logger        *ActivityLogger
 	detectNetwork func() LANNetworkInfo
 	ttl           time.Duration
 	maxAttempts   int
@@ -218,6 +220,7 @@ func NewPairingService(cfg PairingConfig) (*PairingService, error) {
 	return &PairingService{
 		store:         cfg.Store,
 		localizer:     cfg.Localizer,
+		logger:        cfg.Logger,
 		detectNetwork: detectNet,
 		ttl:           ttl,
 		maxAttempts:   maxAttempts,
@@ -235,21 +238,23 @@ func (s *PairingService) Start() (PairingSnapshot, error) {
 		return PairingSnapshot{}, fmt.Errorf("generate pairing PIN: %w", err)
 	}
 	if !isFourDigitPIN(pin) {
-		return PairingSnapshot{}, fmt.Errorf("invalid generated PIN %q", pin)
+		return PairingSnapshot{}, errors.New("invalid generated PIN format")
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := s.now()
 	s.sessionID++
+	sessionID := s.sessionID
 	s.active = true
 	s.pin = pin
 	s.expiresAt = now.Add(s.ttl)
 	s.attemptsUsed = 0
 	s.lastOutcome = PairingOutcomeNone
+	snap := s.snapshotLocked(now)
+	s.mu.Unlock()
 
-	return s.snapshotLocked(now), nil
+	s.logger.Infof("pairing: session=%d started (ttl=%s)", sessionID, s.ttl)
+	return snap, nil
 }
 
 // Cancel immediately closes an active pairing session (initiated by the user).
@@ -264,29 +269,41 @@ func (s *PairingService) CancelForConfigChange() bool {
 
 func (s *PairingService) cancelWithOutcome(outcome PairingOutcome) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := s.now()
-	s.expireIfNeededLocked(now)
+	expired := s.expireIfNeededLocked(now)
+	expiredSessionID := s.sessionID
 	if !s.active {
+		s.mu.Unlock()
+		if expired {
+			s.logger.Infof("pairing: session=%d expired", expiredSessionID)
+		}
 		return false
 	}
+	sessionID := s.sessionID
 	s.active = false
 	s.pin = ""
 	s.expiresAt = time.Time{}
 	s.attemptsUsed = 0
 	s.lastOutcome = outcome
+	s.mu.Unlock()
+
+	s.logger.Infof("pairing: session=%d closed (reason=%s)", sessionID, outcome)
 	return true
 }
 
 // Status returns the current pairing session snapshot, automatically expiring it if TTL elapsed.
 func (s *PairingService) Status() PairingSnapshot {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := s.now()
-	s.expireIfNeededLocked(now)
-	return s.snapshotLocked(now)
+	expired := s.expireIfNeededLocked(now)
+	sessionID := s.sessionID
+	snap := s.snapshotLocked(now)
+	s.mu.Unlock()
+
+	if expired {
+		s.logger.Infof("pairing: session=%d expired", sessionID)
+	}
+	return snap
 }
 
 // VerifyAndConsume atomically verifies pin against the active session.
@@ -331,14 +348,16 @@ func (s *PairingService) VerifyAndConsume(provided string) pairingVerifyResult {
 	}
 }
 
-func (s *PairingService) expireIfNeededLocked(now time.Time) {
+func (s *PairingService) expireIfNeededLocked(now time.Time) bool {
 	if s.active && !now.Before(s.expiresAt) {
 		s.active = false
 		s.pin = ""
 		s.expiresAt = time.Time{}
 		s.attemptsUsed = 0
 		s.lastOutcome = PairingOutcomeExpired
+		return true
 	}
+	return false
 }
 
 func (s *PairingService) snapshotLocked(now time.Time) PairingSnapshot {
@@ -381,8 +400,13 @@ func (s *PairingService) Handler() http.Handler {
 
 		cfg := s.store.Get()
 		lang := s.localizer.ResolveHTTP(cfg.Language, r.Header.Get("Accept-Language"))
+		clientAddr := r.RemoteAddr
+		routeName := safePairingRoute(r.URL.Path)
 
 		if !s.Status().Active {
+			if routeName != "/favicon.ico" {
+				s.logger.Warnf("pairing: client=%s HTTP %s %s rejected (session inactive)", clientAddr, r.Method, routeName)
+			}
 			s.renderClosedPage(w, r, lang, "pairing.closed_body")
 			return
 		}
@@ -395,54 +419,88 @@ func (s *PairingService) Handler() http.Handler {
 		switch r.URL.Path {
 		case "/":
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				s.logger.Warnf("pairing: client=%s HTTP %s / rejected (405 Method Not Allowed)", clientAddr, r.Method)
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 				return
 			}
+			s.logger.Infof("pairing: client=%s opened Wi-Fi PIN form", clientAddr)
 			s.renderFormPage(w, r, http.StatusOK, lang, "")
 
 		case "/download/flyclip.lua":
 			if r.Method != http.MethodPost {
+				s.logger.Warnf("pairing: client=%s HTTP %s /download/flyclip.lua rejected (405 Method Not Allowed)", clientAddr, r.Method)
 				w.Header().Set("Allow", "POST")
 				http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			s.handleDownloadPost(w, r, cfg, lang)
+			s.handleDownloadPost(w, r, cfg, lang, clientAddr)
 
 		default:
+			s.logger.Warnf("pairing: client=%s HTTP %s %s rejected (404 Not Found)", clientAddr, r.Method, routeName)
 			http.NotFound(w, r)
 		}
 	})
 }
 
-func (s *PairingService) handleDownloadPost(w http.ResponseWriter, r *http.Request, cfg Config, lang string) {
+func (s *PairingService) handleDownloadPost(w http.ResponseWriter, r *http.Request, cfg Config, lang string, clientAddr string) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPairingFormBodyBytes)
 	if err := r.ParseForm(); err != nil {
 		// Still count malformed submissions against the 3-attempt limit to prevent bypass.
 		res := s.VerifyAndConsume("")
+		s.logFailedPIN(clientAddr, res, true)
 		s.respondFailedPIN(w, r, lang, res)
 		return
 	}
 
 	res := s.VerifyAndConsume(r.FormValue("pin"))
 	if !res.OK {
+		s.logFailedPIN(clientAddr, res, false)
 		s.respondFailedPIN(w, r, lang, res)
 		return
 	}
 
 	host := resolvePhoneRequestHost(r, s.detectNetwork)
 	script, err := PersonalizePlugin(s.localizer, PluginPersonalizationParams{
-		Host:     host,
-		Port:     cfg.LANPort,
-		Token:    cfg.Token,
-		LangPref: lang,
+		Host:       host,
+		Port:       cfg.LANPort,
+		Token:      cfg.Token,
+		LangPref:   lang,
+		VerboseLog: cfg.VerboseLog,
 	})
 	if err != nil {
+		s.logger.Errorf("pairing: client=%s plugin personalization failed: %v", clientAddr, err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
+	s.logger.Infof("pairing: client=%s pin=ok type=flyclip.lua bytes=%d result=downloaded", clientAddr, len(script))
 	writePluginAttachment(w, script)
+}
+
+func (s *PairingService) logFailedPIN(clientAddr string, res pairingVerifyResult, malformed bool) {
+	kind := "invalid PIN"
+	if malformed {
+		kind = "malformed PIN form"
+	}
+	if res.Locked {
+		s.logger.Warnf("pairing: client=%s pin=invalid (%s); session locked after max attempts", clientAddr, kind)
+		return
+	}
+	if res.Closed {
+		s.logger.Warnf("pairing: client=%s pin=rejected (%s); session already closed", clientAddr, kind)
+		return
+	}
+	s.logger.Warnf("pairing: client=%s pin=invalid (%s, attempts_remaining=%d)", clientAddr, kind, res.AttemptsRemaining)
+}
+
+func safePairingRoute(path string) string {
+	switch path {
+	case "/", "/download/flyclip.lua", "/favicon.ico":
+		return path
+	default:
+		return "<unknown-path>"
+	}
 }
 
 func (s *PairingService) respondFailedPIN(w http.ResponseWriter, r *http.Request, lang string, res pairingVerifyResult) {

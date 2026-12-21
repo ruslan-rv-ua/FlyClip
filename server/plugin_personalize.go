@@ -16,10 +16,11 @@ const personalizedPluginWarningHeader = "" +
 
 // PluginPersonalizationParams configures how the embedded flyclip.lua template is personalized.
 type PluginPersonalizationParams struct {
-	Host     string
-	Port     int
-	Token    string
-	LangPref string
+	Host       string
+	Port       int
+	Token      string
+	LangPref   string
+	VerboseLog bool
 }
 
 type manifestI18nMarker struct {
@@ -69,6 +70,13 @@ func personalizePluginTemplate(tmpl string, loc *Localizer, params PluginPersona
 		return "", err
 	}
 	if err := replaceMarkedLuaValue(lines, "-- flyclip:default-token", formatLuaSingleQuoted(token)); err != nil {
+		return "", err
+	}
+	verboseLiteral := "false"
+	if params.VerboseLog {
+		verboseLiteral = "true"
+	}
+	if err := replaceMarkedLuaValue(lines, "-- flyclip:verbose-log", verboseLiteral); err != nil {
 		return "", err
 	}
 
@@ -122,8 +130,10 @@ func replaceMarkedLuaValue(lines []string, marker string, luaLiteral string) err
 	line := lines[matchIdx]
 	markerPos := strings.Index(line, marker)
 	beforeMarker := strings.TrimRight(line[:markerPos], " \t")
-	if !strings.HasSuffix(beforeMarker, ",") {
-		return fmt.Errorf("personalize plugin: unexpected syntax before marker %q", marker)
+	trailing := ""
+	if strings.HasSuffix(beforeMarker, ",") {
+		trailing = ","
+		beforeMarker = beforeMarker[:len(beforeMarker)-1]
 	}
 	eqPos := strings.Index(beforeMarker, " = ")
 	if eqPos == -1 {
@@ -131,7 +141,7 @@ func replaceMarkedLuaValue(lines []string, marker string, luaLiteral string) err
 	}
 
 	prefix := beforeMarker[:eqPos+3]
-	lines[matchIdx] = prefix + luaLiteral + ","
+	lines[matchIdx] = prefix + luaLiteral + trailing
 	return nil
 }
 

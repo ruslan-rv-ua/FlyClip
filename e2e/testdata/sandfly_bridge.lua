@@ -292,6 +292,11 @@ local sf = {
   end,
   message = function(text) state.messages[#state.messages + 1] = text end,
   log = {
+    info = function(...)
+      local parts = {}
+      for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
+      io.stderr:write('[flyclip.lua info] ', table.concat(parts, ' '), '\n')
+    end,
     warn = function(...)
       local parts = {}
       for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end

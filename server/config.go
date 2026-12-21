@@ -28,6 +28,7 @@ type Config struct {
 	Token         string `json:"token"`
 	Language      string `json:"language"`
 	OpenUIOnStart bool   `json:"open_ui_on_start"`
+	VerboseLog    bool   `json:"verbose_log"`
 }
 
 // Validate checks that configuration fields have safe, usable values.
@@ -86,6 +87,7 @@ func LoadOrCreateConfig(dataDir string) (Config, bool, error) {
 			Token:         token,
 			Language:      "",
 			OpenUIOnStart: false,
+			VerboseLog:    false,
 		}
 		if saveErr := SaveConfigAtomic(dataDir, cfg); saveErr != nil {
 			return Config{}, false, saveErr

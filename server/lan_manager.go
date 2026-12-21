@@ -22,6 +22,7 @@ type LANManager struct {
 	listenHost    string // empty means all interfaces (":<port>"); tests may use "127.0.0.1"
 
 	mu          sync.Mutex
+	logger      *ActivityLogger
 	httpHandler http.Handler
 	parentCtx   context.Context
 	port        int
@@ -42,6 +43,13 @@ func NewLANManager(tokenProvider func() string, clipboard Clipboard) (*LANManage
 		tokenProvider: tokenProvider,
 		clipboard:     clipboard,
 	}, nil
+}
+
+// SetLogger attaches an optional ActivityLogger used by managed LANServer instances.
+func (m *LANManager) SetLogger(logger *ActivityLogger) {
+	m.mu.Lock()
+	m.logger = logger
+	m.mu.Unlock()
 }
 
 // SetHTTPHandler configures the optional LAN HTTP handler (used by TASK-7 Wi-Fi pairing).
@@ -117,6 +125,7 @@ func (m *LANManager) SwitchPort(newPort int, commitFn func() error) (bool, error
 
 	ln, err := net.Listen("tcp", m.listenAddr(newPort))
 	if err != nil {
+		m.logger.Errorf("lan: failed to bind new TCP port %d: %v", newPort, err)
 		return false, fmt.Errorf("%w %d: %w", ErrLANPortBind, newPort, err)
 	}
 
@@ -194,11 +203,13 @@ func (m *LANManager) startOnListener(parent context.Context, ln net.Listener) (*
 		Addr:          ln.Addr().String(),
 		TokenProvider: m.tokenProvider,
 		Clipboard:     m.clipboard,
+		Logger:        m.logger,
 		HTTPHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if h := m.currentHTTPHandler(); h != nil {
 				h.ServeHTTP(w, r)
 				return
 			}
+			m.logger.Warnf("lan: client=%s HTTP request rejected (403 Forbidden)", r.RemoteAddr)
 			http.Error(w, "Forbidden", http.StatusForbidden)
 		}),
 	})

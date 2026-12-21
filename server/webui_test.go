@@ -93,6 +93,10 @@ func TestWebUIRendersSemanticAccessibleHTML(t *testing.T) {
 		`<label for="lan-port"`,
 		`<label for="token"`,
 		`<label for="open-ui-on-start"`,
+		`<label for="verbose-log"`,
+		`aria-describedby="verbose-log-hint"`,
+		`id="nav-log-link"`,
+		`href="/log"`,
 		`<label for="language"`,
 		`Налаштування FlyClip`,
 		`English`,
@@ -588,5 +592,170 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 			t.Fatalf("%q (at %d) must come after the previous marker (at %d) in the dialog", marker, idx, last)
 		}
 		last = idx
+	}
+}
+
+func TestWebUIVerboseSettingAndActivityLogPage(t *testing.T) {
+	store, _, err := NewConfigStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewConfigStore: %v", err)
+	}
+	sub, _ := fs.Sub(embeddedLocalesFS, localesSubDir)
+	loc, _ := NewLocalizer(sub, "uk")
+
+	logger := NewActivityLogger(ActivityLoggerConfig{
+		DataDir: store.DataDir(),
+		IsVerbose: func() bool {
+			return store.Get().VerboseLog
+		},
+	})
+
+	var openedDirs []string
+	ui, err := NewWebUIServer(WebUIConfig{
+		Store:       store,
+		Localizer:   loc,
+		LANSwitcher: &stubPortSwitcher{},
+		Logger:      logger,
+		MaxLogLines: 3,
+		DetectNetwork: func() LANNetworkInfo {
+			return LANNetworkInfo{PrimaryIP: "192.168.1.42"}
+		},
+		OpenFolder: func(dir string) error {
+			openedDirs = append(openedDirs, dir)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewWebUIServer: %v", err)
+	}
+
+	// Ensure header meta-bar does not hide #nav-log-link from assistive technologies.
+	reqIdx := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/", nil)
+	recIdx := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recIdx, reqIdx)
+	if strings.Contains(recIdx.Body.String(), `<div class="meta-bar" aria-hidden="true">`) {
+		t.Fatal("meta-bar must not hide the activity log link via aria-hidden")
+	}
+
+	// 1. Empty log page renders empty state and disabled Copy button.
+	reqEmpty := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/log", nil)
+	recEmpty := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recEmpty, reqEmpty)
+	if recEmpty.Code != http.StatusOK {
+		t.Fatalf("GET /log empty status = %d, want 200", recEmpty.Code)
+	}
+	emptyHTML := recEmpty.Body.String()
+	for _, want := range []string{
+		`<html lang="uk">`,
+		`Журнал роботи`,
+		`Записів у журналі поки немає.`,
+		`id="errors-only"`,
+		`id="log-copy-btn"`,
+		`id="open-log-folder-btn"`,
+		`href="/"`,
+	} {
+		if !strings.Contains(emptyHTML, want) {
+			t.Errorf("empty GET /log missing %q", want)
+		}
+	}
+
+	// Non-localhost Host header on /log and /api/log must be blocked (403).
+	for _, path := range []string{"/log", "/api/log", "/log/open-folder"} {
+		reqEvil := httptest.NewRequest(http.MethodGet, "http://192.168.1.42:8766"+path, nil)
+		reqEvil.Host = "192.168.1.42:8766"
+		recEvil := httptest.NewRecorder()
+		ui.Handler().ServeHTTP(recEvil, reqEvil)
+		if recEvil.Code != http.StatusForbidden {
+			t.Errorf("non-localhost Host on %s status = %d, want 403", path, recEvil.Code)
+		}
+	}
+
+	// 2. Enable verbose_log via POST /settings without restart.
+	saveForm := url.Values{
+		"csrf_token":  {ui.CSRFToken()},
+		"lan_port":    {"8765"},
+		"token":       {store.Token()},
+		"verbose_log": {"1"},
+		"language":    {"uk"},
+	}
+	reqSave := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/settings", strings.NewReader(saveForm.Encode()))
+	reqSave.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSave.Header.Set("Accept", "application/json")
+	recSave := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recSave, reqSave)
+	if recSave.Code != http.StatusOK || !store.Get().VerboseLog {
+		t.Fatalf("POST /settings verbose_log failed: code=%d verbose=%t body=%s", recSave.Code, store.Get().VerboseLog, recSave.Body.String())
+	}
+
+	// Write 4 entries (MaxLogLines is 3, so oldest line-1 is trimmed; newest line-4 appears at top).
+	logger.Warnf("line-1-warn-oldest")
+	logger.Infof("line-2-info")
+	logger.Errorf("line-3-error")
+	logger.Infof("line-4-info-newest")
+
+	reqLog := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/log", nil)
+	recLog := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recLog, reqLog)
+	logHTML := recLog.Body.String()
+	if strings.Contains(logHTML, "line-1-warn-oldest") {
+		t.Errorf("expected line-1-warn-oldest to be trimmed by MaxLogLines=3")
+	}
+	idx4 := strings.Index(logHTML, "line-4-info-newest")
+	idx3 := strings.Index(logHTML, "line-3-error")
+	idx2 := strings.Index(logHTML, "line-2-info")
+	if idx4 < 0 || idx3 <= idx4 || idx2 <= idx3 {
+		t.Fatalf("expected newest-first order (line-4 < line-3 < line-2), got idx4=%d idx3=%d idx2=%d", idx4, idx3, idx2)
+	}
+
+	// 3. No-JS errors=1 filter shows only [ERROR] entries.
+	reqErrOnly := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/log?errors=1", nil)
+	recErrOnly := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recErrOnly, reqErrOnly)
+	errHTML := recErrOnly.Body.String()
+	if !strings.Contains(errHTML, "line-3-error") || strings.Contains(errHTML, "line-4-info-newest") || strings.Contains(errHTML, "line-2-info") {
+		t.Fatalf("GET /log?errors=1 should contain only line-3-error, got:\n%s", errHTML)
+	}
+
+	// 4. JSON endpoint /api/log?errors=1 matches filtered entries.
+	reqAPI := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/api/log?errors=1", nil)
+	recAPI := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recAPI, reqAPI)
+	if recAPI.Code != http.StatusOK {
+		t.Fatalf("GET /api/log?errors=1 status = %d", recAPI.Code)
+	}
+	var apiResp logAPIResponse
+	if err := json.Unmarshal(recAPI.Body.Bytes(), &apiResp); err != nil {
+		t.Fatalf("unmarshal /api/log: %v", err)
+	}
+	if !apiResp.OK || !apiResp.ErrorsOnly || len(apiResp.Entries) != 1 || !strings.Contains(apiResp.Entries[0], "line-3-error") {
+		t.Fatalf("unexpected /api/log?errors=1 payload: %+v", apiResp)
+	}
+
+	// 5. POST /log/open-folder requires CSRF and invokes OpenFolder with store.DataDir() in both JSON and no-JS modes.
+	reqBadCSRF := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/log/open-folder", strings.NewReader("csrf_token=wrong"))
+	reqBadCSRF.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBadCSRF.Header.Set("Accept", "application/json")
+	recBadCSRF := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recBadCSRF, reqBadCSRF)
+	if recBadCSRF.Code != http.StatusForbidden || len(openedDirs) != 0 {
+		t.Fatalf("expected 403 on bad CSRF for /log/open-folder, got code=%d opened=%v", recBadCSRF.Code, openedDirs)
+	}
+
+	openForm := url.Values{
+		"csrf_token": {ui.CSRFToken()},
+		"errors":     {"1"},
+	}
+	reqOpenNoJS := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/log/open-folder", strings.NewReader(openForm.Encode()))
+	reqOpenNoJS.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recOpenNoJS := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recOpenNoJS, reqOpenNoJS)
+	if recOpenNoJS.Code != http.StatusSeeOther {
+		t.Fatalf("no-JS POST /log/open-folder status = %d, want 303", recOpenNoJS.Code)
+	}
+	if locHdr := recOpenNoJS.Header().Get("Location"); !strings.HasPrefix(locHdr, "/log?") || !strings.Contains(locHdr, "errors=1") {
+		t.Fatalf("unexpected redirect Location = %q", locHdr)
+	}
+	if len(openedDirs) != 1 || openedDirs[0] != store.DataDir() {
+		t.Fatalf("openedDirs = %v, want [%s]", openedDirs, store.DataDir())
 	}
 }

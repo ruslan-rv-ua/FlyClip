@@ -29,7 +29,7 @@ On Windows, FlyClip runs as a single portable executable in the system tray with
 - **Cable-free first pairing by 4-digit code.** Open a temporary 5-minute single-use Wi-Fi download window from the PC settings page, enter the 4-digit PIN in your phone's browser, and receive a ready-to-import `flyclip.lua` with your PC's LAN IP, port, and access token pre-filled — no USB cable and no pasting tokens through cloud messengers.
 - **Accessibility and keyboard first.** The Windows settings panel (`http://127.0.0.1:<uiPort>`) uses clean semantic HTML, explicit form labels, live status regions, and keyboard-friendly controls for NVDA, JAWS, and Windows Narrator. Launching `FlyClip.exe` a second time (for example from the Start Menu) opens the running instance's settings page in your browser instead of starting a duplicate process.
 - **English and Ukrainian.** Both the Windows app (tray menu, error dialogs, Web UI, personalized plugin manifest labels) and spoken SandFly feedback follow your system language automatically or can be switched in Settings.
-- **Truly portable.** One static Go binary (`FlyClip.exe`) with zero external runtime dependencies. Everything it saves lives in `data\config.json` right beside the executable.
+- **Truly portable.** One static Go binary (`FlyClip.exe`) with zero external runtime dependencies. Everything it saves lives in the `data\` folder right beside the executable.
 
 ## Install
 
@@ -111,7 +111,8 @@ You do **not** need to delete FlyClip in SandFly before updating: importing a ne
 
 ## What gets written where
 
-- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, and `open_ui_on_start` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip reports the error in a dialog and refuses to overwrite your file.
+- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, `open_ui_on_start`, and `verbose_log` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip logs the failure, reports the error in a dialog, and refuses to overwrite your file.
+- **`data\flyclip.log` (and `data\flyclip.log.old`)** — portable activity log capped at 256 KiB with rotation to `flyclip.log.old`. Errors and warnings are always recorded; enabling **Verbose log (for diagnostics)** in settings temporarily adds connection events, token/PIN check outcomes, and payload byte sizes (and bakes the verbose flag into personalized `flyclip.lua` downloads so re-importing the plugin writes detailed steps to SandFly's log as well). You can open the log directly from the tray menu (**Open log**) or view it on the localhost Web UI **Activity log** page (`127.0.0.1`: last 300 entries newest-first, **Errors only** filter, **Copy**, and **Open log folder**). Clipboard contents, access tokens, and Wi-Fi pairing PINs are never written to logs.
 - **Nothing in `%APPDATA%`, `%LOCALAPPDATA%`, or the Windows registry.** FlyClip writes zero files or registry keys outside its own `data\` directory.
 - **Operating-system and package-manager state (not written by FlyClip):** Windows Defender Firewall stores any inbound rule you allow; Scoop stores its app installation under `~\scoop\apps\flyclip`, a Start Menu shortcut, and the persisted `~\scoop\persist\flyclip\data` junction.
 

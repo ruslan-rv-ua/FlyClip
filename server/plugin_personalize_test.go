@@ -52,6 +52,7 @@ func TestPersonalizePluginUkrainianAndEnglish(t *testing.T) {
 		"default = '192.168.1.42',",
 		"default = 9001,",
 		"default = 'my-secret-token-123',",
+		"local VERBOSE_LOG = false",
 		"title = 'IP-адреса ПК',",
 		"title = 'Надіслати на ПК',",
 		"title = 'Отримати з ПК',",
@@ -63,10 +64,11 @@ func TestPersonalizePluginUkrainianAndEnglish(t *testing.T) {
 	}
 
 	enScript, err := PersonalizePlugin(loc, PluginPersonalizationParams{
-		Host:     "",
-		Port:     8765,
-		Token:    "tok-en-456",
-		LangPref: "en",
+		Host:       "",
+		Port:       8765,
+		Token:      "tok-en-456",
+		LangPref:   "en",
+		VerboseLog: true,
 	})
 	if err != nil {
 		t.Fatalf("PersonalizePlugin(en): %v", err)
@@ -75,6 +77,7 @@ func TestPersonalizePluginUkrainianAndEnglish(t *testing.T) {
 		"default = '',",
 		"default = 8765,",
 		"default = 'tok-en-456',",
+		"local VERBOSE_LOG = true",
 		"title = 'PC IP address',",
 		"title = 'Send to PC',",
 		"title = 'Get from PC',",

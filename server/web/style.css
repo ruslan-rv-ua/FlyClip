@@ -399,23 +399,44 @@ select {
   animation: fadeSlideIn 0.18s ease-out;
 }
 
-/* Footer row: checkbox + primary save button */
+/* Checkbox options & footer row */
+.form-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.checkbox-option {
+  display: flex;
+  flex-direction: column;
+}
+
+.checkbox-hint {
+  margin-top: 0.35rem;
+  padding-left: 0.2rem;
+}
+
 .form-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.8rem;
-  margin-top: 1rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border);
+  margin-top: 0.9rem;
+}
+
+.form-footer-end {
+  justify-content: flex-end;
 }
 
 .checkbox-card {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  flex: 1 1 16rem;
+  flex: 0 0 auto;
   padding: 0.5rem 0.75rem;
   border-radius: 0.55rem;
   background: var(--surface-subtle);
@@ -748,6 +769,83 @@ details[open] > summary .chevron {
 
 .security-body p:first-child {
   margin-top: 0;
+}
+
+/* Activity Log page */
+.section-head-spread {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.section-head-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.log-filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.checkbox-card-inline {
+  flex: 0 1 auto;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.75rem;
+}
+
+.log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.log-count {
+  margin-top: 0.75rem;
+}
+
+.log-empty {
+  margin: 0.85rem 0 0;
+  padding: 1rem 1.1rem;
+  border-radius: 0.6rem;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.log-viewer {
+  margin: 0.65rem 0 0;
+  padding: 0.85rem 1rem;
+  max-height: min(65vh, 34rem);
+  overflow: auto;
+  border-radius: 0.6rem;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+
+.log-viewer[hidden],
+.log-empty[hidden],
+.log-count[hidden] {
+  display: none;
 }
 
 :focus-visible {

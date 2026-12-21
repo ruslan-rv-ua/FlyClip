@@ -26,8 +26,17 @@
           <p class="subtitle">{{.T.Subtitle}}</p>
         </div>
       </div>
-      <div class="meta-bar" aria-hidden="true">
-        <span class="pill pill-local">
+      <div class="meta-bar">
+        <a id="nav-log-link" class="btn btn-secondary btn-compact" href="/log">
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+          <span>{{.T.NavLog}}</span>
+        </a>
+        <span class="pill pill-local" aria-hidden="true">
           <span class="status-dot"></span>
           127.0.0.1
         </span>
@@ -199,7 +208,7 @@
               </div>
             </div>
 
-            <div class="form-footer">
+            <div class="form-options">
               <div class="checkbox-card">
                 <input
                   id="open-ui-on-start"
@@ -210,6 +219,22 @@
                 <label for="open-ui-on-start">{{.T.OpenUIOnStartLabel}}</label>
               </div>
 
+              <div class="checkbox-option">
+                <div class="checkbox-card">
+                  <input
+                    id="verbose-log"
+                    name="verbose_log"
+                    type="checkbox"
+                    value="1"
+                    aria-describedby="verbose-log-hint"
+                    {{if .Form.VerboseLog}}checked{{end}}>
+                  <label for="verbose-log">{{.T.VerboseLogLabel}}</label>
+                </div>
+                <p id="verbose-log-hint" class="hint checkbox-hint">{{.T.VerboseLogHint}}</p>
+              </div>
+            </div>
+
+            <div class="form-footer form-footer-end">
               <button type="submit" id="save-btn" class="btn btn-primary">
                 <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="20 6 9 17 4 12"></polyline>

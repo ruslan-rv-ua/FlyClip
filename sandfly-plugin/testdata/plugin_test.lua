@@ -263,6 +263,7 @@ local function create_harness(opts)
     clipboard_set_calls = {},
     messages = {},
     logs = {},
+    info_logs = {},
     sleeps = {},
     clock_ms = 1000,
     commands = {},
@@ -318,6 +319,13 @@ local function create_harness(opts)
       state.messages[#state.messages + 1] = text
     end,
     log = {
+      info = function(...)
+        local parts = {}
+        for i = 1, select('#', ...) do
+          parts[i] = tostring(select(i, ...))
+        end
+        state.info_logs[#state.info_logs + 1] = table.concat(parts, ' ')
+      end,
       warn = function(...)
         local parts = {}
         for i = 1, select('#', ...) do
@@ -660,7 +668,17 @@ local function create_harness(opts)
     java = java_mod,
   }
 
-  local chunk, err = load(source, '@flyclip.lua', 't', env)
+  local src_to_load = source
+  if opts.verbose_log ~= nil then
+    local replaced, count = src_to_load:gsub(
+      'local VERBOSE_LOG = false %-%- flyclip:verbose%-log',
+      'local VERBOSE_LOG = ' .. (opts.verbose_log and 'true' or 'false')
+    )
+    assert_eq(count, 1, 'expected exactly one flyclip:verbose-log marker')
+    src_to_load = replaced
+  end
+
+  local chunk, err = load(src_to_load, '@flyclip.lua', 't', env)
   assert_true(chunk ~= nil, 'failed to load flyclip.lua: ' .. tostring(err))
   chunk()
 
@@ -927,6 +945,59 @@ do
   assert_eq(st_hist.overlay_removed, 1, 'unfocused overlay still removed on timeout')
   local decoded_hist = json.decode(st_hist.sent_frames[1]:sub(1, -2))
   assert_eq(decoded_hist.text, hist_text, 'ClipboardHistory UTF-8 preserved via Base64')
+end
+
+---------------------------------------------------------------------------------------------------
+-- 11. Verbose diagnostic logging (VERBOSE_LOG = false vs true) and strict privacy guarantee
+
+do
+  local secret_token = 'SECRET-LUA-TOKEN-994411'
+  local secret_android_clip = 'SECRET-ANDROID-CLIPBOARD-OTP-552211'
+  local secret_pc_clip = 'SECRET-PC-CLIPBOARD-PASSWORD-887766'
+
+  -- Default template (VERBOSE_LOG = false): zero info logs during normal operation.
+  local st_quiet = create_harness({
+    token = secret_token,
+    clipboard = secret_android_clip,
+  })
+  st_quiet.commands.send_to_pc()
+  assert_eq(#st_quiet.info_logs, 0, 'verbose=false must not emit info logs')
+
+  -- Personalized with VERBOSE_LOG = true: emits diagnostic steps with byte sizes, never secrets.
+  local st_send = create_harness({
+    verbose_log = true,
+    host = '192.168.1.77',
+    port = 8765,
+    token = secret_token,
+    clipboard = secret_android_clip,
+    background_clipboard_blocked = true,
+    overlay_focus_ticks = 1,
+  })
+  st_send.commands.send_to_pc()
+  assert_eq(st_send.messages[1], 'Sent to PC', 'verbose send_to_pc succeeds')
+  assert_true(#st_send.info_logs >= 4, 'verbose send_to_pc must log diagnostic steps')
+
+  local send_joined = table.concat(st_send.info_logs, '\n') .. '\n' .. table.concat(st_send.logs, '\n')
+  assert_true(send_joined:find('send_to_pc: started target=192.168.1.77:8765', 1, true) ~= nil, 'logs target address')
+  assert_true(send_joined:find('overlay focus read ok bytes=' .. tostring(#secret_android_clip), 1, true) ~= nil, 'logs read byte size')
+  assert_true(send_joined:find('completed ok sent_bytes=' .. tostring(#secret_android_clip), 1, true) ~= nil, 'logs sent byte size')
+  assert_true(send_joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in plugin logs')
+  assert_true(send_joined:find(secret_android_clip, 1, true) == nil, 'PRIVACY: sent clipboard text must never appear in plugin logs')
+
+  local st_get = create_harness({
+    verbose_log = true,
+    host = '192.168.1.77',
+    port = 8765,
+    token = secret_token,
+    response_chunks = { json.encode({ ok = true, text = secret_pc_clip }) .. '\n' },
+  })
+  st_get.commands.get_from_pc()
+  assert_eq(st_get.messages[1], 'Received from PC', 'verbose get_from_pc succeeds')
+
+  local get_joined = table.concat(st_get.info_logs, '\n') .. '\n' .. table.concat(st_get.logs, '\n')
+  assert_true(get_joined:find('completed ok received_bytes=' .. tostring(#secret_pc_clip), 1, true) ~= nil, 'logs received byte size')
+  assert_true(get_joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in get_from_pc logs')
+  assert_true(get_joined:find(secret_pc_clip, 1, true) == nil, 'PRIVACY: received clipboard text must never appear in get_from_pc logs')
 end
 
 print('OK: all flyclip.lua behavioral tests passed')

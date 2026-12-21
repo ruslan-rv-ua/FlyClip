@@ -150,6 +150,8 @@
       announceStatus(msg.copiedURL || "Copied", false);
     } else if (kind === "pin") {
       announceStatus(msg.copiedPIN || "Copied", false);
+    } else if (kind === "log") {
+      announceStatus(msg.copiedLog || "Copied", false);
     }
   }
 
@@ -553,5 +555,114 @@
       pairingStartForm.hidden = true;
     }
     startPairingTimers();
+  }
+
+  // Activity Log page (/log): in-place filter & refresh that preserves keyboard/screen-reader focus.
+  const logFilterForm = document.getElementById("log-filter-form");
+  const errorsOnlyCheckbox = document.getElementById("errors-only");
+  const logRefreshBtn = document.getElementById("log-refresh-btn");
+  const logCopyBtn = document.getElementById("log-copy-btn");
+  const logOutput = document.getElementById("log-output");
+  const logEmpty = document.getElementById("log-empty");
+  const logCount = document.getElementById("log-count");
+  const logVerboseBadge = document.getElementById("log-verbose-badge");
+  const openLogFolderForm = document.getElementById("open-log-folder-form");
+  const openLogFolderBtn = document.getElementById("open-log-folder-btn");
+  const openFolderErrorsInput = document.getElementById("open-folder-errors-input");
+
+  async function refreshLogView(announce) {
+    if (!logFilterForm || !errorsOnlyCheckbox) return;
+    const errorsOnly = errorsOnlyCheckbox.checked;
+    if (logRefreshBtn) logRefreshBtn.disabled = true;
+    try {
+      const qs = errorsOnly ? "?errors=1" : "";
+      const resp = await fetch("/api/log" + qs, {
+        headers: { Accept: "application/json" },
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        announceStatus(data.message || msg.requestFailed || "Error", true);
+        return;
+      }
+
+      const hasEntries = Array.isArray(data.entries) && data.entries.length > 0;
+      if (logOutput) {
+        logOutput.textContent = data.log_text || "";
+        logOutput.hidden = !hasEntries;
+      }
+      if (logEmpty) {
+        logEmpty.textContent = data.empty_message || "";
+        logEmpty.hidden = hasEntries;
+      }
+      if (logCount) {
+        logCount.textContent = data.count_summary || "";
+        logCount.hidden = !hasEntries;
+      }
+      if (logCopyBtn) {
+        logCopyBtn.disabled = !hasEntries;
+      }
+      if (openFolderErrorsInput) {
+        openFolderErrorsInput.value = errorsOnly ? "1" : "";
+      }
+      if (logVerboseBadge) {
+        const labelOn = logVerboseBadge.getAttribute("data-label-on") || "";
+        const labelOff = logVerboseBadge.getAttribute("data-label-off") || "";
+        logVerboseBadge.textContent = data.verbose_enabled ? labelOn : labelOff;
+        logVerboseBadge.classList.toggle("pill-version", Boolean(data.verbose_enabled));
+      }
+
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", "/log" + qs);
+      }
+
+      // Clear any stale action banner when refreshing; #log-summary-region (role=status)
+      // announces the updated entry count or empty-state text without duplicating a banner.
+      if (announce && statusRegion) {
+        statusRegion.textContent = "";
+      }
+    } catch (_) {
+      announceStatus(msg.requestFailed || "Error", true);
+    } finally {
+      if (logRefreshBtn) logRefreshBtn.disabled = false;
+    }
+  }
+
+  if (logFilterForm && errorsOnlyCheckbox) {
+    errorsOnlyCheckbox.addEventListener("change", function () {
+      refreshLogView(true);
+    });
+    logFilterForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      refreshLogView(true);
+    });
+  }
+
+  if (openLogFolderForm && csrfInput) {
+    openLogFolderForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (openLogFolderBtn) openLogFolderBtn.disabled = true;
+      try {
+        const body = new URLSearchParams(new FormData(openLogFolderForm));
+        const resp = await fetch(openLogFolderForm.action, {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "X-CSRF-Token": csrfInput.value,
+          },
+          body: body.toString(),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          announceStatus(data.message || msg.openFolderFailed || msg.requestFailed || "Error", true);
+          return;
+        }
+        announceStatus(data.message || "", false);
+      } catch (_) {
+        announceStatus(msg.requestFailed || "Error", true);
+      } finally {
+        if (openLogFolderBtn) openLogFolderBtn.disabled = false;
+      }
+    });
   }
 })();

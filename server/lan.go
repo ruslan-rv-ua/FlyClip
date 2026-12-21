@@ -49,6 +49,7 @@ type LANServerConfig struct {
 	TokenProvider func() string
 	Clipboard     Clipboard
 	HTTPHandler   http.Handler
+	Logger        *ActivityLogger
 	ConnTimeout   time.Duration
 	MaxFrameBytes int
 }
@@ -60,6 +61,7 @@ type LANServer struct {
 	tokenProvider func() string
 	clipboard     Clipboard
 	httpHandler   http.Handler
+	logger        *ActivityLogger
 	connTimeout   time.Duration
 	maxFrameBytes int
 
@@ -93,6 +95,7 @@ func NewLANServer(cfg LANServerConfig) (*LANServer, error) {
 		tokenProvider: cfg.TokenProvider,
 		clipboard:     cfg.Clipboard,
 		httpHandler:   cfg.HTTPHandler,
+		logger:        cfg.Logger,
 		connTimeout:   timeout,
 		maxFrameBytes: maxBytes,
 	}, nil
@@ -131,6 +134,7 @@ func (s *LANServer) Serve(ctx context.Context, ln net.Listener) error {
 				s.wg.Wait()
 				return nil
 			}
+			s.logger.Errorf("lan: listener accept failed on %s: %v", s.addr, err)
 			s.wg.Wait()
 			return fmt.Errorf("accept connection: %w", err)
 		}
@@ -169,7 +173,9 @@ func (s *LANServer) Shutdown(ctx context.Context) error {
 }
 
 func (s *LANServer) handleConn(conn net.Conn) {
+	clientAddr := remoteAddrString(conn.RemoteAddr())
 	if err := conn.SetDeadline(time.Now().Add(s.connTimeout)); err != nil {
+		s.logger.Warnf("lan: client=%s failed to set connection deadline: %v", clientAddr, err)
 		_ = conn.Close()
 		return
 	}
@@ -177,21 +183,29 @@ func (s *LANServer) handleConn(conn net.Conn) {
 	br := bufio.NewReader(conn)
 	isHTTP, err := isHTTPConnection(br)
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			s.logger.Infof("lan: client=%s closed connection without sending data", clientAddr)
+		} else if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+			s.logger.Warnf("lan: client=%s connection read timed out", clientAddr)
+		} else {
+			s.logger.Warnf("lan: client=%s connection read error", clientAddr)
+		}
 		_ = conn.Close()
 		return
 	}
 
 	if isHTTP {
-		s.handleHTTPConn(conn, br)
+		s.handleHTTPConn(conn, br, clientAddr)
 		return
 	}
 
 	defer func() { _ = conn.Close() }()
-	s.handleNDJSONConn(conn, br)
+	s.handleNDJSONConn(conn, br, clientAddr)
 }
 
-func (s *LANServer) handleHTTPConn(conn net.Conn, br *bufio.Reader) {
+func (s *LANServer) handleHTTPConn(conn net.Conn, br *bufio.Reader, clientAddr string) {
 	if s.httpHandler == nil {
+		s.logger.Warnf("lan: client=%s HTTP request rejected (403 Forbidden)", clientAddr)
 		_, _ = io.WriteString(conn, forbiddenHTTPResponse)
 		_ = conn.Close()
 		return
@@ -227,20 +241,25 @@ type lanResponse struct {
 	Error string  `json:"error,omitempty"`
 }
 
-func (s *LANServer) handleNDJSONConn(conn net.Conn, br *bufio.Reader) {
+func (s *LANServer) handleNDJSONConn(conn net.Conn, br *bufio.Reader, clientAddr string) {
 	frame, err := readFrame(br, s.maxFrameBytes)
 	if err != nil {
 		switch {
 		case errors.Is(err, errPayloadTooLarge):
+			s.logger.Warnf("lan: client=%s frame exceeded max size (%d bytes)", clientAddr, s.maxFrameBytes)
 			s.writeError(conn, "payload_too_large")
 		case errors.Is(err, io.EOF):
+			s.logger.Infof("lan: client=%s closed NDJSON connection without frame", clientAddr)
 			return
 		case errors.Is(err, errEmptyFrame):
+			s.logger.Warnf("lan: client=%s sent empty NDJSON frame", clientAddr)
 			s.writeError(conn, "bad_request")
 		default:
 			if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+				s.logger.Warnf("lan: client=%s NDJSON frame read timed out", clientAddr)
 				return
 			}
+			s.logger.Warnf("lan: client=%s NDJSON frame read error", clientAddr)
 			s.writeError(conn, "bad_request")
 		}
 		return
@@ -248,39 +267,73 @@ func (s *LANServer) handleNDJSONConn(conn net.Conn, br *bufio.Reader) {
 
 	var req lanRequest
 	if err := json.Unmarshal(frame, &req); err != nil {
+		// Never log raw frame bytes or json error snippets that could echo sensitive input.
+		s.logger.Warnf("lan: client=%s malformed JSON request (frame_bytes=%d)", clientAddr, len(frame))
 		s.writeError(conn, "bad_request")
 		return
 	}
 
+	opName := safeLANOpName(req.Op)
 	expectedToken := s.tokenProvider()
 	if !tokensMatch(req.Token, expectedToken) {
+		s.logger.Warnf("lan: client=%s op=%s auth=unauthorized", clientAddr, opName)
 		s.writeError(conn, "unauthorized")
 		return
 	}
 
 	switch req.Op {
 	case "ping":
+		s.logger.Infof("lan: client=%s op=ping auth=ok result=ok", clientAddr)
 		s.writeJSON(conn, lanResponse{OK: true})
 	case "get":
 		text, err := s.clipboard.GetText()
 		if err != nil {
+			s.logger.Errorf("lan: client=%s op=get auth=ok clipboard read failed: %v", clientAddr, err)
 			s.writeError(conn, "clipboard_error")
 			return
 		}
+		s.logger.Infof("lan: client=%s op=get auth=ok type=text/plain bytes=%d result=ok", clientAddr, len(text))
 		s.writeJSON(conn, lanResponse{OK: true, Text: &text})
 	case "set":
 		if req.Text == nil {
+			s.logger.Warnf("lan: client=%s op=set auth=ok missing text field", clientAddr)
 			s.writeError(conn, "bad_request")
 			return
 		}
+		payloadBytes := len(*req.Text)
 		if err := s.clipboard.SetText(*req.Text); err != nil {
+			s.logger.Errorf("lan: client=%s op=set auth=ok type=text/plain bytes=%d clipboard write failed: %v", clientAddr, payloadBytes, err)
 			s.writeError(conn, "clipboard_error")
 			return
 		}
+		s.logger.Infof("lan: client=%s op=set auth=ok type=text/plain bytes=%d result=ok", clientAddr, payloadBytes)
 		s.writeJSON(conn, lanResponse{OK: true})
 	default:
+		s.logger.Warnf("lan: client=%s op=%s auth=ok unsupported operation", clientAddr, opName)
 		s.writeError(conn, "bad_request")
 	}
+}
+
+func safeLANOpName(op string) string {
+	switch strings.TrimSpace(op) {
+	case "ping":
+		return "ping"
+	case "get":
+		return "get"
+	case "set":
+		return "set"
+	case "":
+		return "empty"
+	default:
+		return "unknown"
+	}
+}
+
+func remoteAddrString(addr net.Addr) string {
+	if addr == nil {
+		return "unknown"
+	}
+	return addr.String()
 }
 
 func (s *LANServer) writeError(w io.Writer, code string) {

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -15,6 +17,7 @@ const (
 	errAlreadyExists        = syscall.Errno(183)
 
 	swShowNormal    = 1
+	seErrNoAssoc    = 31
 	mbOK            = 0x00000000
 	mbIconError     = 0x00000010
 	mbSetForeground = 0x00010000
@@ -85,25 +88,52 @@ func ReadExistingUIPort(dataDir string) int {
 
 // OpenBrowserURL launches rawURL in the user's default Windows web browser via ShellExecuteW.
 func OpenBrowserURL(rawURL string) error {
+	return shellExecuteOpen(rawURL, "")
+}
+
+// OpenLocalPath opens a local file or directory using the default Windows shell handler
+// (File Explorer for folders, default text/.log editor for files), falling back to notepad.exe
+// when .log has no registered file association.
+func OpenLocalPath(targetPath string) error {
+	err := shellExecuteOpen(targetPath, "")
+	if err == nil {
+		return nil
+	}
+	if strings.EqualFold(filepath.Ext(targetPath), ".log") && strings.Contains(err.Error(), fmt.Sprintf("code=%d ", seErrNoAssoc)) {
+		quotedArg := `"` + strings.ReplaceAll(targetPath, `"`, `\"`) + `"`
+		return shellExecuteOpen("notepad.exe", quotedArg)
+	}
+	return err
+}
+
+func shellExecuteOpen(target, params string) error {
 	verbPtr, err := syscall.UTF16PtrFromString("open")
 	if err != nil {
 		return err
 	}
-	urlPtr, err := syscall.UTF16PtrFromString(rawURL)
+	targetPtr, err := syscall.UTF16PtrFromString(target)
 	if err != nil {
 		return err
+	}
+	var paramsPtr uintptr
+	if params != "" {
+		p, pErr := syscall.UTF16PtrFromString(params)
+		if pErr != nil {
+			return pErr
+		}
+		paramsPtr = uintptr(unsafe.Pointer(p))
 	}
 
 	r, _, callErr := procShellExecuteW.Call(
 		0,
 		uintptr(unsafe.Pointer(verbPtr)),
-		uintptr(unsafe.Pointer(urlPtr)),
-		0,
+		uintptr(unsafe.Pointer(targetPtr)),
+		paramsPtr,
 		0,
 		swShowNormal,
 	)
 	if r <= 32 {
-		return fmt.Errorf("ShellExecuteW(%s): code=%d (%w)", rawURL, r, callErr)
+		return fmt.Errorf("ShellExecuteW(%s): code=%d (%w)", target, r, callErr)
 	}
 	return nil
 }

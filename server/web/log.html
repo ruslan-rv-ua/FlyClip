@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.T.PageTitle}}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div class="brand-row">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="title-line">
+            <h1>{{.T.Heading}}</h1>
+            <span class="pill pill-version">{{.T.VersionLabel}} {{.Version}}</span>
+          </div>
+          <p class="subtitle">{{.T.Subtitle}}</p>
+        </div>
+      </div>
+      <div class="meta-bar">
+        <a id="nav-settings-link" class="btn btn-secondary btn-compact" href="/">
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>{{.T.BackSettings}}</span>
+        </a>
+        <span class="pill pill-local" aria-hidden="true">
+          <span class="status-dot"></span>
+          127.0.0.1
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <div id="status-region" class="status-region" role="status" aria-live="polite" aria-atomic="true">
+        {{- if .FlashMessage -}}
+        <p class="status-banner {{if .FlashIsError}}status-error{{else}}status-ok{{end}}">{{.FlashMessage}}</p>
+        {{- end -}}
+      </div>
+
+      <section class="card card-log" aria-labelledby="log-section-heading">
+        <div class="section-head section-head-spread">
+          <div class="section-head-title">
+            <span class="section-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 10 11 4 5"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+              </svg>
+            </span>
+            <h2 id="log-section-heading">{{.T.SectionHeading}}</h2>
+          </div>
+          <span id="log-verbose-badge" class="pill {{if .VerboseEnabled}}pill-version{{end}}" data-label-on="{{.T.VerboseBadgeOn}}" data-label-off="{{.T.VerboseBadgeOff}}">
+            {{if .VerboseEnabled}}{{.T.VerboseBadgeOn}}{{else}}{{.T.VerboseBadgeOff}}{{end}}
+          </span>
+        </div>
+
+        <div class="log-toolbar">
+          <form id="log-filter-form" class="log-filter-form" method="get" action="/log">
+            <div class="checkbox-card checkbox-card-inline">
+              <input
+                id="errors-only"
+                name="errors"
+                type="checkbox"
+                value="1"
+                {{if .ErrorsOnly}}checked{{end}}>
+              <label for="errors-only">{{.T.ErrorsOnly}}</label>
+            </div>
+            <button type="submit" id="log-refresh-btn" class="btn btn-secondary btn-compact">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+              <span>{{.T.Refresh}}</span>
+            </button>
+          </form>
+
+          <div class="log-actions">
+            <button
+              type="button"
+              id="log-copy-btn"
+              class="btn btn-secondary btn-compact"
+              data-copy-from="log-output"
+              data-copy-kind="log"
+              aria-label="{{.T.CopyAria}}"
+              {{if not .HasEntries}}disabled{{end}}>
+              <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+              <span>{{.T.Copy}}</span>
+            </button>
+
+            <form id="open-log-folder-form" method="post" action="/log/open-folder">
+              <input type="hidden" id="csrf-token" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" id="open-folder-errors-input" name="errors" value="{{if .ErrorsOnly}}1{{end}}">
+              <button type="submit" id="open-log-folder-btn" class="btn btn-secondary btn-compact">
+                <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span>{{.T.OpenFolder}}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div id="log-summary-region" role="status" aria-live="polite" aria-atomic="true">
+          <p id="log-count" class="hint log-count" {{if not .HasEntries}}hidden{{end}}>{{.CountSummary}}</p>
+          <p id="log-empty" class="log-empty" {{if .HasEntries}}hidden{{end}}>{{.EmptyMessage}}</p>
+        </div>
+        <pre id="log-output" class="log-viewer" tabindex="0" role="region" aria-labelledby="log-section-heading" {{if not .HasEntries}}hidden{{end}}>{{.LogText}}</pre>
+      </section>
+    </main>
+  </div>
+
+  <script id="i18n-data" type="application/json">{{.ClientMessagesJSON}}</script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

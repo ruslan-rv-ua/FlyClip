@@ -57,6 +57,9 @@ func TestLoadOrCreateConfigFirstRunAndReload(t *testing.T) {
 	if cfg.OpenUIOnStart {
 		t.Fatal("expected OpenUIOnStart = false by default")
 	}
+	if cfg.VerboseLog {
+		t.Fatal("expected VerboseLog = false by default")
+	}
 	if cfg.Language != "" {
 		t.Fatalf("Language = %q, want empty string for auto-detect", cfg.Language)
 	}

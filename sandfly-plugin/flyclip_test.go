@@ -145,6 +145,15 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 			t.Errorf("marker %q count in entire file = %d, want 1", marker, got)
 		}
 	}
+
+	// Clean release template must ship with verbose diagnostic logging disabled.
+	const verboseTemplateLine = "local VERBOSE_LOG = false -- flyclip:verbose-log"
+	if !strings.Contains(Template, verboseTemplateLine) {
+		t.Errorf("Template missing clean verbose marker line %q", verboseTemplateLine)
+	}
+	if got := strings.Count(Template, "-- flyclip:verbose-log"); got != 1 {
+		t.Errorf("marker -- flyclip:verbose-log count = %d, want 1", got)
+	}
 }
 
 func TestTranslationKeysParity(t *testing.T) {
