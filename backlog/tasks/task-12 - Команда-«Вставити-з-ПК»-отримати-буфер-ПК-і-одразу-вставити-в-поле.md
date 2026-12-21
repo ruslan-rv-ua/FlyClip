@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T07:08:49Z'
-updated_date: '2026-12-21T20:05:44Z'
+updated_date: '2026-12-21T20:09:21Z'
 field_updated_at:
-  labels: '2026-12-21T18:43:32.649Z'
-  content: '2026-12-21T20:02:59.095Z'
   status: '2026-12-21T20:05:44.150Z'
   assignee: '2026-12-21T20:05:44.150Z'
+  labels: '2026-12-21T18:43:32.649Z'
+  content: '2026-12-21T20:09:21.831Z'
 labels:
   - sandfly
   - feature
@@ -24,6 +24,16 @@ references:
   - https://github.com/aaron-gh/SandFly/blob/master/docs/scripting.md
 decisions:
   - decision-1
+modified_files:
+  - sandfly-plugin/flyclip.lua
+  - sandfly-plugin/flyclip_test.go
+  - sandfly-plugin/testdata/plugin_test.lua
+  - server/locales/en.json
+  - server/locales/uk.json
+  - server/plugin_personalize.go
+  - server/plugin_personalize_test.go
+  - README.md
+  - README.uk.md
 priority: medium
 type: feature
 ordinal: 5750
@@ -33,6 +43,8 @@ workflow_history:
   - at: '2026-12-21T20:05:44Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-21T20:09:21Z'
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
 ---
 
 ## Description
@@ -57,16 +69,16 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 У flyclip.lua є третя команда paste_from_pc із заголовком «Paste from PC» / «Вставити з ПК» і маркером flyclip:i18n-cmd-paste-title; команди send_to_pc і get_from_pc поводяться як раніше
-- [ ] #2 Маніфест має дозволи screen і actions; onDemand = true, жодних таймерів чи фонової роботи
-- [ ] #3 Успіх: текст із ПК записано в буфер телефону, над полем з input focus і editable = true один раз, без паузи й повторних спроб, виконано perform('paste'), озвучено «Вставлено з ПК»
-- [ ] #4 Немає елемента з input focus, він має editable = false (perform не викликається) або inputFocused кидає помилку, не пов'язану з дозволом: текст у буфері телефону, озвучено «Отримано з ПК, поля введення немає»
-- [ ] #5 Вимкнено дозвіл screen або actions (помилка SandFly про дозвіл): текст у буфері телефону, озвучено «Плагіну FlyClip потрібен дозвіл screen» / «…дозвіл actions» (EN: «FlyClip requires the screen permission» / «…actions permission»)
-- [ ] #6 Вставка кидає помилку, не пов'язану з дозволом, або повертає false: текст у буфері телефону, озвучено «Отримано з ПК, але вставити не вдалося»
-- [ ] #7 Помилки мережі, токена, сервера й порожній буфер ПК озвучуються тими самими повідомленнями, що й у get_from_pc
-- [ ] #8 Персоналізація плагіна з Web UI і Wi-Fi спарювання перекладає назву нової команди (UK/EN)
-- [ ] #9 README.md і README.uk.md описують нову команду та дозволи screen і actions
-- [ ] #10 go test ./... проходить, Lua-тести покривають усі випадки вище; нових випадків у наскрізних тестах e2e немає
+- [x] #1 У flyclip.lua є третя команда paste_from_pc із заголовком «Paste from PC» / «Вставити з ПК» і маркером flyclip:i18n-cmd-paste-title; команди send_to_pc і get_from_pc поводяться як раніше
+- [x] #2 Маніфест має дозволи screen і actions; onDemand = true, жодних таймерів чи фонової роботи
+- [x] #3 Успіх: текст із ПК записано в буфер телефону, над полем з input focus і editable = true один раз, без паузи й повторних спроб, виконано perform('paste'), озвучено «Вставлено з ПК»
+- [x] #4 Немає елемента з input focus, він має editable = false (perform не викликається) або inputFocused кидає помилку, не пов'язану з дозволом: текст у буфері телефону, озвучено «Отримано з ПК, поля введення немає»
+- [x] #5 Вимкнено дозвіл screen або actions (помилка SandFly про дозвіл): текст у буфері телефону, озвучено «Плагіну FlyClip потрібен дозвіл screen» / «…дозвіл actions» (EN: «FlyClip requires the screen permission» / «…actions permission»)
+- [x] #6 Вставка кидає помилку, не пов'язану з дозволом, або повертає false: текст у буфері телефону, озвучено «Отримано з ПК, але вставити не вдалося»
+- [x] #7 Помилки мережі, токена, сервера й порожній буфер ПК озвучуються тими самими повідомленнями, що й у get_from_pc
+- [x] #8 Персоналізація плагіна з Web UI і Wi-Fi спарювання перекладає назву нової команди (UK/EN)
+- [x] #9 README.md і README.uk.md описують нову команду та дозволи screen і actions
+- [x] #10 go test ./... проходить, Lua-тести покривають усі випадки вище; нових випадків у наскрізних тестах e2e немає
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -108,3 +120,17 @@ workflow_history:
 - Вимкнений дозвіл: `requirePermission` кидає «This script needs the <key> permission…». На власних екранах SandFly дозволи screen і actions відмовляють іншим текстом: «Scripts can't use <key> on SandFly's own screens» (`REFUSED_IN_SANDFLY`), без слова permission.
 - `sf.clipboard.set` синхронно викликає `copyToClipboard` (системний `setPrimaryClip`), тож буфер уже оновлено, коли скрипт іде далі. Повтори в `PasteAttempts.kt` потрібні SandFly лише тому, що меню історії буфера щойно закрилося і застосунок ще повертає собі фокус; у нашій команді цього немає, тому вставляємо один раз без паузи.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Додано третю команду плагіна SandFly paste_from_pc («Paste from PC» / «Вставити з ПК»): отримує буфер ПК, кладе текст у буфер телефону і один раз, без паузи й повторів, виконує perform('paste') над елементом з input focus, якщо в нього editable = true.
+
+- flyclip.lua: команда з маркером flyclip:i18n-cmd-paste-title, дозволи screen і actions, п'ять нових фраз EN/UK; спільна функція fetch_pc_clipboard_to_phone винесена з handle_get_from_pc (ті самі повідомлення й журнали, тож get_from_pc не змінився); handle_paste_from_pc із порядком перевірок за планом.
+- Сервер: ключ plugin.manifest_cmd_paste_title у en.json/uk.json і рядок маркера в plugin_personalize.go.
+- Тести: plugin_test.lua (успіх, немає поля, editable = false, екран SandFly, дозволи screen/actions, помилка й false від perform, порожній буфер ПК, токен, сервер, мережа, тайм-аут, налаштування, java, clipboard, busy, журнали без тексту; обидві мови), flyclip_test.go, plugin_personalize_test.go. go test ./... проходить, Lua-набір справді виконується (lua 5.5 у PATH). e2e не змінено.
+- README.md і README.uk.md: нова команда, дозволи screen і actions, крок призначення жестів.
+- Карта Groma не змінена: плагін на ній не розкладено на частини, а протокол обміну з ПК той самий.
+
+Ризик (без змін): на телефоні не перевірено; якщо вставиться старий вміст буфера, допоможе коротке sf.sleep між записом у буфер і вставкою.
+<!-- SECTION:FINAL_SUMMARY:END -->
