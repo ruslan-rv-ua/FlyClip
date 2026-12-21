@@ -4,6 +4,9 @@ title: Налаштувати GitHub Release workflow та Scoop-маніфес�
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:53:48Z'
+updated_date: '2026-12-21T09:05:29Z'
+field_updated_at:
+  content: '2026-12-21T09:05:29.085Z'
 labels:
   - release
   - scoop
@@ -34,8 +37,8 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Створено .github/workflows/release.yml, який звіряє тег v* із файлом VERSION, вшиває версію в бінарник і публікує FlyClip-v<version>-x64.exe, FlyClip-v<version>-x64.exe.sha256 та flyclip.lua у GitHub Release
+- [ ] #1 Створено .github/workflows/release.yml, який звіряє тег v* із файлом VERSION, вшиває версію в бінарник і публікує FlyClip-v<version>-x64.exe, FlyClip-v<version>-x64.exe.sha256 та чистий еталонний flyclip.lua (із порожніми дефолтами IP і токена) у GitHub Release
 - [ ] #2 Створено packaging/scoop/flyclip.json із фрагментом #/FlyClip.exe, bin, shortcuts, persist: "data", checkver: "github" та autoupdate через $url.sha256
-- [ ] #3 Перевірено тестовий pre-release (v0.1.0-rc.1): у Release є всі 3 артефакти, сайдкар .sha256 має коректний формат і хеш
+- [ ] #3 Перевірено тестовий pre-release (v0.1.0-rc.1): у Release є всі 3 артефакти, сайдкар .sha256 має коректний формат і хеш, а релізний flyclip.lua не містить жодних персональних IP чи токенів
 - [ ] #4 Локальна перевірка scoop info та scoop install .\packaging\scoop\flyclip.json проходить без помилок, а data\ коректно монтується через Scoop persist
 <!-- AC:END -->
