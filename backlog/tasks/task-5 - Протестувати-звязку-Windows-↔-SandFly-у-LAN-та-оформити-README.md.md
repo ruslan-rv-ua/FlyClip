@@ -4,10 +4,10 @@ title: Протестувати зв'язку Windows ↔ SandFly у LAN та о
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:48Z'
-updated_date: '2026-12-21T09:05:28Z'
+updated_date: '2026-12-21T09:34:32Z'
 field_updated_at:
   labels: '2026-12-21T08:01:09.294Z'
-  content: '2026-12-21T09:05:28.078Z'
+  content: '2026-12-21T09:34:32.926Z'
 labels:
   - testing
   - docs
@@ -15,6 +15,7 @@ milestone: m-0
 dependencies:
   - TASK-3
   - TASK-4
+  - TASK-7
 documentation:
   - doc-1
   - doc-2
