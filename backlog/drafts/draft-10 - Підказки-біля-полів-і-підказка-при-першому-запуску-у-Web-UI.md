@@ -4,8 +4,10 @@ title: Підказки біля полів і підказка при перш�
 status: Draft
 assignee: []
 created_date: '2026-12-21T17:44:20Z'
+updated_date: '2026-12-21T17:56:47Z'
 labels:
-  - web-ui a11y
+  - web-ui
+  - a11y
 dependencies: []
 ---
 

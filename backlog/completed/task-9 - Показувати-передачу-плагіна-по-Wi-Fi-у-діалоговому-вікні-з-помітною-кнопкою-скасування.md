@@ -7,13 +7,17 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T17:08:07Z'
-updated_date: '2026-12-21T17:36:50Z'
+updated_date: '2026-12-21T17:57:03Z'
 field_updated_at:
   status: '2026-12-21T17:36:50.524Z'
   assignee: '2026-12-21T17:11:26.338Z'
-  content: '2026-12-21T17:36:46.804Z'
+  content: '2026-12-21T17:57:03.817Z'
+  labels: '2026-12-21T17:57:03.817Z'
 labels:
-  - web-ui a11y ux pairing
+  - web-ui
+  - a11y
+  - ux
+  - pairing
 milestone: m-0
 dependencies:
   - TASK-7
@@ -27,7 +31,8 @@ documentation:
   - doc-1
   - doc-2
 decisions:
-  - decision-3 decision-4
+  - decision-3
+  - decision-4
 modified_files:
   - server/web/index.html
   - server/web/app.js
