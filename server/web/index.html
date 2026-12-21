@@ -336,24 +336,21 @@
           </div>
         </section>
 
-        <details class="card security-details">
-          <summary>
-            <span class="security-summary-left">
-              <svg class="section-icon-inline" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <section class="card card-security" aria-labelledby="security-heading">
+          <div class="section-head">
+            <span class="section-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
-              <span>{{.T.SecuritySummary}}</span>
             </span>
-            <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </summary>
+            <h2 id="security-heading">{{.T.SecuritySection}}</h2>
+          </div>
           <div class="security-body">
             <p>{{.T.SecurityP1}}</p>
             <p>{{.T.SecurityP2}}</p>
             <p>{{.T.SecurityP3}}</p>
           </div>
-        </details>
+        </section>
       </div>
     </main>
   </div>

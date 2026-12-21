@@ -49,7 +49,7 @@
   "ui.err_csrf": "Security check failed. Reload the page and try again.",
   "ui.err_save_failed": "Could not save settings.",
   "ui.err_request_failed": "Could not reach FlyClip local server.",
-  "ui.security_summary": "Security notes (v0.1)",
+  "ui.security_section": "Security notes (v0.1)",
   "ui.security_p1": "Use FlyClip v0.1 only on a trusted home Wi-Fi network. Allow Windows Defender Firewall access to the LAN port only for the Private network profile.",
   "ui.security_p2": "In v0.1, LAN clipboard traffic is protected by token authentication without transport encryption. Avoid using FlyClip on public or untrusted Wi-Fi.",
   "ui.security_p3": "This settings page is bound strictly to 127.0.0.1 and is never accessible from other devices on your network.",

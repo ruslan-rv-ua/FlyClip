@@ -123,7 +123,7 @@ type webUITextView struct {
 	PairingCopyPINAria     string
 	PairingRemainingLabel  string
 	PairingAttemptsLabel   string
-	SecuritySummary        string
+	SecuritySection        string
 	SecurityP1             string
 	SecurityP2             string
 	SecurityP3             string
@@ -742,7 +742,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		PairingCopyPINAria:    s.localizer.T(langPref, "ui.pairing_copy_pin_aria"),
 		PairingRemainingLabel: s.localizer.T(langPref, "ui.pairing_remaining_label"),
 		PairingAttemptsLabel:  s.localizer.T(langPref, "ui.pairing_attempts_label"),
-		SecuritySummary:       s.localizer.T(langPref, "ui.security_summary"),
+		SecuritySection:       s.localizer.T(langPref, "ui.security_section"),
 		SecurityP1:            s.localizer.T(langPref, "ui.security_p1"),
 		SecurityP2:            s.localizer.T(langPref, "ui.security_p2"),
 		SecurityP3:            s.localizer.T(langPref, "ui.security_p3"),

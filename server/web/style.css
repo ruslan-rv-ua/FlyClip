@@ -223,7 +223,7 @@ h1 {
   grid-row: 2;
 }
 
-.security-details {
+.card-security {
   grid-column: 1 / -1;
   grid-row: 3;
 }
@@ -253,11 +253,6 @@ h1 {
   height: 1.85rem;
   border-radius: 0.5rem;
   background: var(--accent-soft);
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.section-icon-inline {
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -711,20 +706,7 @@ details[open] > summary .chevron {
   gap: 0.45rem;
 }
 
-.security-details {
-  padding: 0.9rem 1.15rem;
-}
-
-.security-summary-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .security-body {
-  margin-top: 0.7rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.86rem;
 }
@@ -763,7 +745,7 @@ details[open] > summary .chevron {
   .card-conn,
   .card-settings,
   .card-plugin,
-  .security-details {
+  .card-security {
     grid-column: 1;
     grid-row: auto;
   }
