@@ -1,4 +1,5 @@
 ---
+updated_date: '2026-12-21T08:01:10Z'
 id: decision-2
 title: Сервер на Windows реалізується на Go
 date: '2026-12-21T07:08:16Z'
@@ -13,7 +14,7 @@ status: accepted
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-Реалізувати Windows-сервер на Go (папка server/) із прямими викликами Win32 API для буфера обміну (без CGO) та компіляцією в один самодостатній FlyClip.exe.
+Реалізувати Windows-сервер на Go (модуль go.mod у корені репозиторію для прямого //go:embed плагіна sandfly-plugin/flyclip.lua, код сервера у папці server/) із прямими викликами Win32 API для буфера обміну (без CGO) та компіляцією в один самодостатній FlyClip.exe.
 <!-- SECTION:DECISION:END -->
 
 ## Consequences

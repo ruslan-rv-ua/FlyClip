@@ -4,11 +4,22 @@ title: Створити Lua-плагін flyclip.lua для SandFly (UK/EN)
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:47Z'
+updated_date: '2026-12-21T08:05:31Z'
+field_updated_at:
+  labels: '2026-12-21T08:01:08.438Z'
+  content: '2026-12-21T08:05:31.708Z'
 labels:
-  - sandfly lua i18n
+  - sandfly
+  - lua
+  - i18n
 milestone: m-0
 dependencies:
   - TASK-2
+references:
+  - https://github.com/aaron-gh/SandFly/blob/master/docs/scripting.md
+  - https://github.com/aaron-gh/SandFly/tree/master/docs/scripting/examples
+  - >-
+    https://github.com/aaron-gh/SandFly/blob/master/screenreader/src/phone/java/io/github/aaron_gh/sandfly/screenreader/scripting/ScriptFetch.kt
 documentation:
   - doc-1
   - doc-2

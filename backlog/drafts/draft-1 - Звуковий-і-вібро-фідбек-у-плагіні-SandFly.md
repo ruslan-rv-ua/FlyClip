@@ -4,8 +4,11 @@ title: Звуковий і вібро-фідбек у плагіні SandFly
 status: Draft
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
+updated_date: '2026-12-21T08:01:09Z'
 labels:
-  - sandfly ux v0.2
+  - sandfly
+  - ux
+  - v0.2
 dependencies: []
 ---
 

@@ -4,8 +4,11 @@ title: Фонова автосинхронізація або команда «�
 status: Draft
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
+updated_date: '2026-12-21T08:01:09Z'
 labels:
-  - sandfly feature v0.2
+  - sandfly
+  - feature
+  - v0.2
 dependencies: []
 ---
 

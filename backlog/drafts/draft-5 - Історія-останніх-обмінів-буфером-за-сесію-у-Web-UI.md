@@ -4,8 +4,11 @@ title: Історія останніх обмінів буфером за сес
 status: Draft
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
+updated_date: '2026-12-21T08:01:09Z'
 labels:
-  - web-ui feature v0.2
+  - web-ui
+  - feature
+  - v0.2
 dependencies: []
 ---
 
