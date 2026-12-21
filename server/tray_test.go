@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image/png"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -40,5 +41,49 @@ func TestNotifyIconDataWStructSize(t *testing.T) {
 	}
 	if unsafe.Sizeof(uintptr(0)) == 4 && size != 956 {
 		t.Fatalf("386 notifyIconDataW size = %d, want 956", size)
+	}
+}
+
+func TestWindowsTrayRunAndQuitLifecycle(t *testing.T) {
+	tray, err := NewWindowsTray(TrayConfig{
+		LabelsProvider: func() TrayLabels {
+			return TrayLabels{
+				Tooltip:      "FlyClip",
+				OpenSettings: "Open settings",
+				Exit:         "Exit",
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewWindowsTray: %v", err)
+	}
+
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- tray.Run(func() {
+			close(ready)
+		})
+	}()
+
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("tray.Run exited before onReady: %v", err)
+	case <-time.After(5 * time.Second):
+		tray.Quit()
+		t.Fatal("timed out waiting for tray.Run onReady")
+	}
+
+	tray.RefreshLabels()
+	tray.Quit()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("tray.Run returned error after Quit: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for tray.Run to exit after Quit")
 	}
 }

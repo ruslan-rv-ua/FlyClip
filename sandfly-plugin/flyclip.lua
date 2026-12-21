@@ -58,6 +58,11 @@ local MAX_FRAME_BYTES = 1024 * 1024 -- 1 MiB, matches FlyClip Go server
 local READ_BUFFER_BYTES = 4096
 local FALLBACK_LOCALE = 'en'
 
+local OVERLAY_FOCUS_TIMEOUT_MS = 450
+local OVERLAY_ALT_IM_FALLBACK_MS = 150
+local OVERLAY_POLL_MS = 25
+local OVERLAY_CLEANUP_TIMEOUT_MS = 200
+
 -- Extensible spoken message catalog (decision-4). Add new languages by adding a table entry.
 local TRANSLATIONS = {
   en = {
@@ -535,6 +540,245 @@ local function tcp_exchange(host, port, frame_bytes)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Android 10+ clipboard reader
+--
+-- On Android 10+, ClipboardManager.getPrimaryClip() returns null to background services (including
+-- AccessibilityService) unless one of SandFly's own windows currently holds input focus. When
+-- sf.clipboard.get() returns nil/empty, we briefly attach a 1x1 transparent TYPE_ACCESSIBILITY_OVERLAY
+-- View hidden from accessibility (so SandFly speaks nothing and focus stays undisturbed), wait a
+-- single frame for window focus, re-read sf.clipboard.get(), and remove the View immediately.
+
+local function read_clipboard_history_fallback(service)
+  if not service then
+    return nil
+  end
+  local ok, b64_str = pcall(function()
+    local ClipboardHistory = java.import('io.github.aaron_gh.sandfly.utils.ClipboardHistory')
+    local StandardCharsets = java.import('java.nio.charset.StandardCharsets')
+    local Base64 = java.import('android.util.Base64')
+    local entries = ClipboardHistory:entries(service)
+    if not entries or entries:size() <= 0 then
+      return nil
+    end
+    local top = entries:get(0)
+    if not top then
+      return nil
+    end
+    local utf8_bytes = top:getBytes(StandardCharsets.UTF_8)
+    return Base64:encodeToString(utf8_bytes, Base64.NO_WRAP)
+  end)
+  if not ok or type(b64_str) ~= 'string' or b64_str == '' then
+    return nil
+  end
+  local decoded = base64_decode(b64_str)
+  if decoded == '' then
+    return nil
+  end
+  return decoded
+end
+
+local function read_clipboard_via_overlay_focus()
+  if type(java) ~= 'table' or type(java.import) ~= 'function' or type(java.new) ~= 'function' or type(java.proxy) ~= 'function' then
+    return nil
+  end
+
+  local ok_imp, SandFlyService, Looper, Handler, View, PixelFormat, LayoutParams = pcall(function()
+    return java.import('io.github.aaron_gh.sandfly.screenreader.SandFlyService'),
+      java.import('android.os.Looper'),
+      java.import('android.os.Handler'),
+      java.import('android.view.View'),
+      java.import('android.graphics.PixelFormat'),
+      java.import('android.view.WindowManager$LayoutParams')
+  end)
+  if not ok_imp then
+    log_warn('Overlay clipboard import failed:', tostring(SandFlyService))
+    return nil
+  end
+
+  local svc_ok, service = pcall(function()
+    return SandFlyService:getInstance()
+  end)
+  if not svc_ok or not service then
+    return nil
+  end
+
+  local wm_ok, wm = pcall(function()
+    return service:getSystemService('window')
+  end)
+  if not wm_ok or not wm then
+    return read_clipboard_history_fallback(service)
+  end
+
+  local h_ok, main_handler = pcall(function()
+    return java.new(Handler, Looper:getMainLooper())
+  end)
+  if not h_ok or not main_handler then
+    return read_clipboard_history_fallback(service)
+  end
+
+  local type_overlay = LayoutParams.TYPE_ACCESSIBILITY_OVERLAY or 2032
+  local fmt_translucent = PixelFormat.TRANSLUCENT or -3
+  local base_flags = (LayoutParams.FLAG_NOT_TOUCHABLE or 0x00000010)
+    | (LayoutParams.FLAG_NOT_TOUCH_MODAL or 0x00000020)
+  local flag_alt_im = LayoutParams.FLAG_ALT_FOCUSABLE_IM or 0x00020000
+  local soft_unchanged = LayoutParams.SOFT_INPUT_STATE_UNCHANGED or 1
+  local soft_hidden = LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or 3
+  local ifa_hide = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS or 4
+
+  local view = nil
+  local params = nil
+  local added = false
+  local add_done = false
+  local cancelled = false
+  local update_applied = false
+  local removed = false
+
+  local post_ok, post_err = pcall(function()
+    local add_runnable = java.proxy('java.lang.Runnable', {
+      run = function()
+        if cancelled then
+          add_done = true
+          return
+        end
+        local add_ok, err = pcall(function()
+          local v = java.new(View, service)
+          v:setAlpha(0.0)
+          v:setImportantForAccessibility(ifa_hide)
+          local lp = java.new(LayoutParams)
+          lp.type = type_overlay
+          lp.format = fmt_translucent
+          lp.width = 1
+          lp.height = 1
+          lp.flags = base_flags | flag_alt_im
+          lp.softInputMode = soft_unchanged
+          wm:addView(v, lp)
+          view = v
+          params = lp
+          added = true
+        end)
+        if not add_ok then
+          log_warn('Clipboard focus overlay addView failed:', tostring(err))
+        end
+        add_done = true
+      end,
+    })
+    main_handler:post(add_runnable)
+  end)
+  if not post_ok then
+    log_warn('Clipboard focus overlay post failed:', tostring(post_err))
+    return read_clipboard_history_fallback(service)
+  end
+
+  local started = now_ms()
+  local deadline = started + OVERLAY_FOCUS_TIMEOUT_MS
+  local dropped_alt_im = false
+  local alt_im_focused_polls = 0
+  local plain_focused_polls = 0
+  local confirmed_empty = false
+  local result_text = nil
+
+  while now_ms() < deadline do
+    sf.sleep(OVERLAY_POLL_MS)
+
+    if add_done and not added then
+      break
+    end
+
+    if added and view then
+      local g_ok, txt = pcall(sf.clipboard.get)
+      if g_ok and type(txt) == 'string' and txt ~= '' then
+        result_text = txt
+        break
+      end
+
+      local f_ok, has_focus = pcall(function()
+        return view:hasWindowFocus()
+      end)
+      local focused = f_ok and has_focus == true
+
+      if not dropped_alt_im then
+        if focused then
+          alt_im_focused_polls = alt_im_focused_polls + 1
+        end
+        -- If ALT_FOCUSABLE_IM focused once with nil clipboard or did not focus in time,
+        -- drop FLAG_ALT_FOCUSABLE_IM (matching SandFly ClipboardHistoryOverlay focus flags).
+        if alt_im_focused_polls >= 1 or (now_ms() - started) >= OVERLAY_ALT_IM_FALLBACK_MS then
+          dropped_alt_im = true
+          pcall(function()
+            local upd_runnable = java.proxy('java.lang.Runnable', {
+              run = function()
+                if not cancelled and added and view and params then
+                  pcall(function()
+                    params.flags = base_flags
+                    params.softInputMode = soft_hidden
+                    wm:updateViewLayout(view, params)
+                  end)
+                end
+                update_applied = true
+              end,
+            })
+            main_handler:post(upd_runnable)
+          end)
+        end
+      elseif update_applied and focused then
+        plain_focused_polls = plain_focused_polls + 1
+        if plain_focused_polls >= 2 then
+          confirmed_empty = true
+          break
+        end
+      end
+    end
+  end
+
+  cancelled = true
+  local clean_ok = pcall(function()
+    local rem_runnable = java.proxy('java.lang.Runnable', {
+      run = function()
+        if added and view then
+          pcall(function()
+            wm:removeView(view)
+          end)
+          added = false
+        end
+        removed = true
+      end,
+    })
+    main_handler:post(rem_runnable)
+  end)
+  if clean_ok then
+    local clean_deadline = now_ms() + OVERLAY_CLEANUP_TIMEOUT_MS
+    while not removed and now_ms() < clean_deadline do
+      sf.sleep(15)
+    end
+  end
+
+  if type(result_text) == 'string' and result_text ~= '' then
+    return result_text
+  end
+  if not confirmed_empty then
+    return read_clipboard_history_fallback(service)
+  end
+  return nil
+end
+
+local function read_android_clipboard()
+  local clip_ok, text = pcall(sf.clipboard.get)
+  if not clip_ok then
+    log_warn('Clipboard read failed:', tostring(text))
+    return nil, 'clipboard_permission'
+  end
+  if type(text) == 'string' and text ~= '' then
+    return text, nil
+  end
+
+  local focused_text = read_clipboard_via_overlay_focus()
+  if type(focused_text) == 'string' and focused_text ~= '' then
+    return focused_text, nil
+  end
+  return nil, 'clipboard_empty'
+end
+
+---------------------------------------------------------------------------------------------------
 -- Protocol error mapping & command handlers
 
 local SERVER_ERROR_KEYS = {
@@ -558,14 +802,9 @@ local function handle_send_to_pc()
     return
   end
 
-  local clip_ok, text = pcall(sf.clipboard.get)
-  if not clip_ok then
-    log_warn('Clipboard read failed:', tostring(text))
-    announce('clipboard_permission')
-    return
-  end
-  if type(text) ~= 'string' or text == '' then
-    announce('clipboard_empty')
+  local text, clip_err = read_android_clipboard()
+  if not text then
+    announce(clip_err)
     return
   end
 

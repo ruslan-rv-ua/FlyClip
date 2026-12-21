@@ -273,7 +273,34 @@ local function create_harness(opts)
     sent_frames = {},
     nf_acquired = 0,
     nf_released = 0,
+    overlay_added = 0,
+    overlay_updated = 0,
+    overlay_removed = 0,
+    active_overlay = nil,
   }
+
+  local main_queue = {}
+
+  local function pump_main_looper()
+    while #main_queue > 0 do
+      local task = table.remove(main_queue, 1)
+      if type(task) == 'function' then
+        task()
+      elseif type(task) == 'table' and type(task.run) == 'function' then
+        task:run()
+      end
+    end
+    local ov = state.active_overlay
+    if ov and not opts.overlay_never_focuses then
+      local has_alt_im = (ov._params.flags & 0x00020000) ~= 0
+      if not (opts.require_no_alt_im_focus and has_alt_im) then
+        ov._ticks = (ov._ticks or 0) + 1
+        if ov._ticks >= (opts.overlay_focus_ticks or 1) then
+          ov._focused = true
+        end
+      end
+    end
+  end
 
   local sf = {
     language = function() return opts.language end,
@@ -282,6 +309,7 @@ local function create_harness(opts)
     sleep = function(ms)
       state.sleeps[#state.sleeps + 1] = ms
       state.clock_ms = state.clock_ms + ms
+      pump_main_looper()
       if opts.on_sleep then
         opts.on_sleep(ms, state)
       end
@@ -308,6 +336,12 @@ local function create_harness(opts)
         if opts.clipboard_get_error then
           error(opts.clipboard_get_error)
         end
+        if opts.background_clipboard_blocked then
+          if state.active_overlay and state.active_overlay._focused then
+            return state.clipboard
+          end
+          return nil
+        end
         return state.clipboard
       end,
       set = function(text)
@@ -330,8 +364,11 @@ local function create_harness(opts)
     decode = function(_, b64_str, _)
       return { _bytes = ref_b64_decode(b64_str) }
     end,
-    encodeToString = function(_, byte_arr, offset, len, _)
-      return ref_b64_encode(byte_arr._bytes, offset, len)
+    encodeToString = function(_, byte_arr, a, b, c)
+      if c ~= nil then
+        return ref_b64_encode(byte_arr._bytes, a, b)
+      end
+      return ref_b64_encode(byte_arr._bytes, 0, #byte_arr._bytes)
     end,
   }
 
@@ -450,12 +487,118 @@ local function create_harness(opts)
 
   local java_mod = nil
   if not opts.no_java then
+    local LooperClass = {
+      _main = { _tag = 'MainLooper' },
+      getMainLooper = function(self) return self._main end,
+    }
+    local HandlerClass = { _tag = 'Handler' }
+    local ViewClass = {
+      _tag = 'View',
+      IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS = 4,
+    }
+    local PixelFormatClass = {
+      TRANSLUCENT = -3,
+    }
+    local LayoutParamsClass = {
+      _tag = 'LayoutParams',
+      TYPE_ACCESSIBILITY_OVERLAY = 2032,
+      FLAG_NOT_FOCUSABLE = 0x00000008,
+      FLAG_NOT_TOUCHABLE = 0x00000010,
+      FLAG_NOT_TOUCH_MODAL = 0x00000020,
+      FLAG_ALT_FOCUSABLE_IM = 0x00020000,
+      SOFT_INPUT_STATE_UNCHANGED = 1,
+      SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3,
+    }
+    local WindowManagerObj = {
+      addView = function(_, view, params)
+        if opts.overlay_add_error then
+          error(opts.overlay_add_error)
+        end
+        assert_eq(params.type, 2032, 'overlay must use TYPE_ACCESSIBILITY_OVERLAY')
+        assert_eq(params.flags & 0x00000008, 0, 'overlay must not set FLAG_NOT_FOCUSABLE')
+        assert_true(params.width >= 1 and params.height >= 1, 'overlay must have non-zero size')
+        view._params = {
+          type = params.type,
+          flags = params.flags,
+          format = params.format,
+          width = params.width,
+          height = params.height,
+          softInputMode = params.softInputMode,
+        }
+        view._focused = false
+        view._ticks = 0
+        state.overlay_added = state.overlay_added + 1
+        state.active_overlay = view
+      end,
+      updateViewLayout = function(_, view, params)
+        assert_eq(state.active_overlay, view, 'updateViewLayout on active overlay')
+        view._params.flags = params.flags
+        view._params.softInputMode = params.softInputMode
+        state.overlay_updated = state.overlay_updated + 1
+      end,
+      removeView = function(_, view)
+        if state.active_overlay == view then
+          view._focused = false
+          state.active_overlay = nil
+        end
+        state.overlay_removed = state.overlay_removed + 1
+      end,
+    }
+    local ServiceObj = {
+      getSystemService = function(_, svc)
+        if svc == 'window' then
+          return WindowManagerObj
+        end
+        error('unexpected getSystemService: ' .. tostring(svc))
+      end,
+    }
+    local SandFlyServiceClass = {
+      getInstance = function()
+        if opts.no_sandfly_service then
+          return nil
+        end
+        return ServiceObj
+      end,
+    }
+    local StandardCharsetsClass = {
+      UTF_8 = 'UTF-8',
+    }
+    local ClipboardHistoryClass = {
+      entries = function(_, svc)
+        assert_eq(svc, ServiceObj, 'ClipboardHistory.entries context')
+        local top = opts.history_top
+        if not top or top == '' then
+          return { size = function() return 0 end }
+        end
+        return {
+          size = function() return 1 end,
+          get = function(_, idx)
+            assert_eq(idx, 0, 'ClipboardHistory top index')
+            return {
+              getBytes = function(_, cs)
+                assert_eq(cs, 'UTF-8', 'UTF-8 charset expected')
+                return { _bytes = top }
+              end,
+            }
+          end,
+        }
+      end,
+    }
+
     java_mod = {
       import = function(name)
         if name == 'java.nio.channels.SocketChannel' then return SocketChannelClass end
         if name == 'java.net.InetSocketAddress' then return InetSocketAddressClass end
         if name == 'java.nio.ByteBuffer' then return ByteBufferClass end
         if name == 'android.util.Base64' then return Base64Class end
+        if name == 'android.os.Looper' then return LooperClass end
+        if name == 'android.os.Handler' then return HandlerClass end
+        if name == 'android.view.View' then return ViewClass end
+        if name == 'android.graphics.PixelFormat' then return PixelFormatClass end
+        if name == 'android.view.WindowManager$LayoutParams' then return LayoutParamsClass end
+        if name == 'java.nio.charset.StandardCharsets' then return StandardCharsetsClass end
+        if name == 'io.github.aaron_gh.sandfly.screenreader.SandFlyService' then return SandFlyServiceClass end
+        if name == 'io.github.aaron_gh.sandfly.utils.ClipboardHistory' then return ClipboardHistoryClass end
         if name == 'io.github.aaron_gh.sandfly.screenreader.network.NetworkForeground' then
           if opts.no_network_foreground then
             error('ClassNotFoundException: NetworkForeground')
@@ -464,14 +607,44 @@ local function create_harness(opts)
         end
         error('unexpected java.import: ' .. tostring(name))
       end,
-      new = function(cls, host, port)
-        assert_eq(cls, InetSocketAddressClass, 'java.new class')
-        assert_eq(math.type(port), 'integer', 'port passed to InetSocketAddress must be integer')
-        return {
-          host = host,
-          port = port,
-          isUnresolved = function() return opts.unresolved == true end,
-        }
+      new = function(cls, a, b)
+        if cls == InetSocketAddressClass then
+          assert_eq(math.type(b), 'integer', 'port passed to InetSocketAddress must be integer')
+          return {
+            host = a,
+            port = b,
+            isUnresolved = function() return opts.unresolved == true end,
+          }
+        elseif cls == HandlerClass then
+          assert_eq(a, LooperClass._main, 'Handler must bind to main Looper')
+          return {
+            post = function(_, runnable)
+              main_queue[#main_queue + 1] = runnable
+              return true
+            end,
+          }
+        elseif cls == ViewClass then
+          assert_eq(a, ServiceObj, 'View must be constructed with SandFlyService')
+          local v = { _alpha = 1.0, _ifa = 0, _focused = false }
+          function v:setAlpha(val) self._alpha = val end
+          function v:setImportantForAccessibility(val) self._ifa = val end
+          function v:hasWindowFocus() return self._focused == true end
+          return v
+        elseif cls == LayoutParamsClass then
+          return {
+            type = 0,
+            flags = 0,
+            format = 0,
+            width = 0,
+            height = 0,
+            softInputMode = 0,
+          }
+        end
+        error('unexpected java.new class')
+      end,
+      proxy = function(iface, impl)
+        assert_eq(iface, 'java.lang.Runnable', 'java.proxy interface')
+        return impl
       end,
     }
   end
@@ -693,6 +866,67 @@ do
   assert_eq(st.messages[1], 'Sent to PC', '256 KiB payload sent')
   local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
   assert_eq(decoded.text, large_text, '256 KiB UTF-8 + emoji exact match')
+end
+
+---------------------------------------------------------------------------------------------------
+-- 10. Android 10+ background clipboard block (sf.clipboard.get() is nil until SandFly overlay focuses)
+
+do
+  local clip_text = 'Скопійовано у браузері Android 🚀🇺🇦'
+  local st = create_harness({
+    locale = 'uk-UA',
+    clipboard = clip_text,
+    background_clipboard_blocked = true,
+    overlay_focus_ticks = 2,
+  })
+  st.commands.send_to_pc()
+  assert_eq(st.messages[1], 'Надіслано на ПК', 'Android 10+ overlay-focus send_to_pc UK')
+  assert_eq(st.overlay_added, 1, 'temporary focus overlay added once')
+  assert_eq(st.overlay_removed, 1, 'temporary focus overlay removed cleanly')
+  assert_true(st.active_overlay == nil, 'no active overlay leaked')
+  local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
+  assert_eq(decoded.text, clip_text, 'live clipboard sent after overlay focus')
+
+  -- OEM requiring FLAG_ALT_FOCUSABLE_IM to be dropped before granting focus
+  local st_oem = create_harness({
+    locale = 'uk-UA',
+    clipboard = 'HyperOS фокус буфера 🔥',
+    background_clipboard_blocked = true,
+    require_no_alt_im_focus = true,
+  })
+  st_oem.commands.send_to_pc()
+  assert_eq(st_oem.messages[1], 'Надіслано на ПК', 'OEM non-alt-IM fallback send_to_pc')
+  assert_eq(st_oem.overlay_added, 1, 'OEM overlay added')
+  assert_true(st_oem.overlay_updated >= 1, 'OEM overlay updated to drop FLAG_ALT_FOCUSABLE_IM')
+  assert_eq(st_oem.overlay_removed, 1, 'OEM overlay removed')
+
+  -- Genuinely empty clipboard on Android 10+ must NOT fall back to stale ClipboardHistory once focused
+  local st_empty = create_harness({
+    locale = 'uk-UA',
+    clipboard = '',
+    history_top = 'вчорашній старий текст з історії',
+    background_clipboard_blocked = true,
+  })
+  st_empty.commands.send_to_pc()
+  assert_eq(st_empty.messages[1], 'Буфер обміну порожній', 'genuinely empty clipboard on Android 10+')
+  assert_eq(st_empty.overlay_added, 1, 'empty check added overlay')
+  assert_eq(st_empty.overlay_removed, 1, 'empty check removed overlay')
+  assert_eq(st_empty.opened_sockets, 0, 'stale ClipboardHistory must not be sent when live focus confirmed empty')
+
+  -- Fallback to SandFly ClipboardHistory (UTF-8 via ASCII Base64) if overlay focus cannot be acquired
+  local hist_text = 'Текст із Shizuku / ClipboardHistory 🇺🇦✨'
+  local st_hist = create_harness({
+    locale = 'uk-UA',
+    clipboard = hist_text,
+    history_top = hist_text,
+    background_clipboard_blocked = true,
+    overlay_never_focuses = true,
+  })
+  st_hist.commands.send_to_pc()
+  assert_eq(st_hist.messages[1], 'Надіслано на ПК', 'ClipboardHistory fallback when overlay cannot focus')
+  assert_eq(st_hist.overlay_removed, 1, 'unfocused overlay still removed on timeout')
+  local decoded_hist = json.decode(st_hist.sent_frames[1]:sub(1, -2))
+  assert_eq(decoded_hist.text, hist_text, 'ClipboardHistory UTF-8 preserved via Base64')
 end
 
 print('OK: all flyclip.lua behavioral tests passed')

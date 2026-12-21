@@ -74,6 +74,7 @@ var (
 	procLoadIconW               = user32.NewProc("LoadIconW")
 	procCreateIconFromResource  = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon             = user32.NewProc("DestroyIcon")
+	procFindWindowW             = user32.NewProc("FindWindowW")
 	procShellNotifyIconW        = shell32.NewProc("Shell_NotifyIconW")
 )
 
@@ -155,6 +156,7 @@ type WindowsTray struct {
 	hwnd             uintptr
 	hIcon            uintptr
 	ownsIcon         bool
+	iconAdded        bool
 	useVersion4      bool
 	taskbarCreatedID uint32
 	quitPending      bool
@@ -256,8 +258,13 @@ func (t *WindowsTray) Run(onReady func()) error {
 	}()
 
 	if err := t.addIcon(); err != nil {
-		procDestroyWindow.Call(hwnd)
-		return err
+		if hasShellTrayWindow() {
+			procDestroyWindow.Call(hwnd)
+			return err
+		}
+		// Explorer taskbar is not present on this desktop yet (e.g. early Windows logon
+		// before explorer.exe finishes starting, Explorer restart, or headless desktop).
+		// Keep the message loop running and register the icon on TaskbarCreated.
 	}
 
 	t.mu.Lock()
@@ -321,12 +328,29 @@ func (t *WindowsTray) addIcon() error {
 	nid.uVersion = notifyIconVersion4
 	vRet, _, _ := procShellNotifyIconW.Call(nimSetVersion, uintptr(unsafe.Pointer(&nid)))
 	t.mu.Lock()
+	t.iconAdded = true
 	t.useVersion4 = vRet != 0
 	t.mu.Unlock()
 	return nil
 }
 
+func hasShellTrayWindow() bool {
+	cls, err := syscall.UTF16PtrFromString("Shell_TrayWnd")
+	if err != nil {
+		return false
+	}
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
+	return hwnd != 0
+}
+
 func (t *WindowsTray) modifyTooltip() {
+	t.mu.Lock()
+	added := t.iconAdded
+	t.mu.Unlock()
+	if !added {
+		_ = t.addIcon()
+		return
+	}
 	labels := t.labelsProvider()
 	nid := t.newNotifyIconData(labels.Tooltip)
 	nid.uFlags = nifTip
@@ -336,8 +360,10 @@ func (t *WindowsTray) modifyTooltip() {
 func (t *WindowsTray) removeIcon() {
 	t.mu.Lock()
 	hwnd := t.hwnd
+	added := t.iconAdded
+	t.iconAdded = false
 	t.mu.Unlock()
-	if hwnd == 0 {
+	if hwnd == 0 || !added {
 		return
 	}
 	nid := notifyIconDataW{
