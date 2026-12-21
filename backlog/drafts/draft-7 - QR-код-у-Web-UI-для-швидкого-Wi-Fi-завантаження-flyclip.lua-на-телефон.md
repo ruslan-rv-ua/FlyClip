@@ -4,11 +4,13 @@ title: QR-код у Web UI для швидкого Wi-Fi завантаженн�
 status: Draft
 assignee: []
 created_date: '2026-12-21T09:05:21Z'
+updated_date: '2026-12-21T17:08:28Z'
 labels:
   - web-ui
   - ux
   - v0.2
-dependencies: []
+dependencies:
+  - TASK-9
 ---
 
 ## Description

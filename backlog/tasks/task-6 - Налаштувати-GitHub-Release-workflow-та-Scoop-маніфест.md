@@ -4,9 +4,9 @@ title: Налаштувати GitHub Release workflow та Scoop-маніфес�
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:53:48Z'
-updated_date: '2026-12-21T09:34:33Z'
+updated_date: '2026-12-21T17:08:27Z'
 field_updated_at:
-  content: '2026-12-21T09:34:33.850Z'
+  content: '2026-12-21T17:08:27.488Z'
 labels:
   - release
   - scoop
@@ -17,6 +17,8 @@ dependencies:
   - TASK-4
   - TASK-5
   - TASK-7
+  - TASK-8
+  - TASK-9
 documentation:
   - doc-1
   - doc-2

@@ -26,7 +26,7 @@ decisions:
   - decision-7
 priority: medium
 type: enhancement
-ordinal: 7000
+ordinal: 5500
 workflow_history:
   - at: '2026-12-21T16:45:30Z'
     status: To Do
