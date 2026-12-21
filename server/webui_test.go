@@ -50,23 +50,25 @@ func newTestWebUI(t *testing.T, systemLocale string, switcher LANPortSwitcher) (
 		switcher = &stubPortSwitcher{}
 	}
 	ui, err := NewWebUIServer(WebUIConfig{
-		Store:       store,
-		Localizer:   loc,
-		LANSwitcher: switcher,
-		Version:     "0.1.0-test",
-		DetectNetwork: func() LANNetworkInfo {
-			return LANNetworkInfo{
-				PrimaryIP: "192.168.1.42",
-				Others: []NetworkInterfaceIP{
-					{Name: "Ethernet", IP: "10.0.0.5"},
-				},
-			}
-		},
+		Store:         store,
+		Localizer:     loc,
+		LANSwitcher:   switcher,
+		Version:       "0.1.0-test",
+		DetectNetwork: newTestNetwork,
 	})
 	if err != nil {
 		t.Fatalf("NewWebUIServer: %v", err)
 	}
 	return ui, store
+}
+
+func newTestNetwork() LANNetworkInfo {
+	return LANNetworkInfo{
+		PrimaryIP: "192.168.1.42",
+		Others: []NetworkInterfaceIP{
+			{Name: "Ethernet", IP: "10.0.0.5"},
+		},
+	}
 }
 
 func TestWebUIRendersSemanticAccessibleHTML(t *testing.T) {
@@ -592,6 +594,138 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 			t.Fatalf("%q (at %d) must come after the previous marker (at %d) in the dialog", marker, idx, last)
 		}
 		last = idx
+	}
+}
+
+func TestWebUIPairingQRCode(t *testing.T) {
+	ui, store := newTestWebUI(t, "uk", nil)
+
+	get := func(target string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		ui.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+target, nil))
+		return rec
+	}
+	status := func(ip string) pairingAPIResponse {
+		t.Helper()
+		target := "/api/pairing/status"
+		if ip != "" {
+			target += "?ip=" + url.QueryEscape(ip)
+		}
+		rec := get(target)
+		var resp pairingAPIResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		return resp
+	}
+	qrTag := func(body string) string {
+		t.Helper()
+		start := strings.Index(body, `<img id="pairing-qr"`)
+		if start < 0 {
+			t.Fatal("GET / HTML missing the QR image")
+		}
+		return body[start : start+strings.Index(body[start:], ">")+1]
+	}
+
+	// No transfer: no QR code to fetch, the image is hidden and has no address.
+	if rec := get("/api/pairing/qr.svg"); rec.Code != http.StatusNotFound {
+		t.Fatalf("idle GET /api/pairing/qr.svg status = %d, want 404", rec.Code)
+	}
+	if st := status(""); st.QRImageURL != "" {
+		t.Errorf("idle status must not carry qr_url, got %q", st.QRImageURL)
+	}
+	idle := get("/").Body.String()
+	if !strings.Contains(idle, `<div id="pairing-qr-box" class="pairing-qr-box" hidden>`) {
+		t.Error("idle page must render the QR box hidden")
+	}
+	if strings.Contains(qrTag(idle), "src=") {
+		t.Errorf("idle QR image must have no src: %s", qrTag(idle))
+	}
+
+	snap, err := ui.pairing.Start()
+	if err != nil {
+		t.Fatalf("pairing.Start: %v", err)
+	}
+	session := fmt.Sprint(snap.SessionID)
+
+	// Active transfer: the status names the QR image for the selected IP, and the image encodes
+	// the phone page address with the code prefilled.
+	st := status("")
+	if want := "/api/pairing/qr.svg?ip=192.168.1.42&session=" + session; st.QRImageURL != want {
+		t.Fatalf("status qr_url = %q, want %q", st.QRImageURL, want)
+	}
+	rec := get(st.QRImageURL)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", st.QRImageURL, rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "image/svg+xml" {
+		t.Errorf("QR Content-Type = %q, want image/svg+xml", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("QR Cache-Control = %q, want no-store", got)
+	}
+	wantSVG, err := QRCodeSVG(fmt.Sprintf("http://192.168.1.42:%d/?pin=%s", store.Get().LANPort, snap.PIN))
+	if err != nil {
+		t.Fatalf("QRCodeSVG: %v", err)
+	}
+	if rec.Body.String() != wantSVG {
+		t.Error("QR image must encode the phone address with ?pin= for the primary IP")
+	}
+
+	// Another detected IP is honoured; an unknown one falls back to the primary IP.
+	if st := status("10.0.0.5"); st.QRImageURL != "/api/pairing/qr.svg?ip=10.0.0.5&session="+session {
+		t.Errorf("qr_url for the second IP = %q", st.QRImageURL)
+	}
+	otherSVG, _ := QRCodeSVG(fmt.Sprintf("http://10.0.0.5:%d/?pin=%s", store.Get().LANPort, snap.PIN))
+	if got := get("/api/pairing/qr.svg?ip=10.0.0.5").Body.String(); got != otherSVG {
+		t.Error("QR image for ip=10.0.0.5 must encode that address")
+	}
+	if got := get("/api/pairing/qr.svg?ip=203.0.113.9").Body.String(); got != wantSVG {
+		t.Error("QR image for an unknown ip must fall back to the primary IP")
+	}
+
+	// Server-rendered dialog: the QR image comes after the address and the code, before the timer,
+	// with a short alt text that does not repeat them.
+	active := get("/").Body.String()
+	tag := qrTag(active)
+	for _, want := range []string{
+		`src="/api/pairing/qr.svg?ip=192.168.1.42&amp;session=` + session + `"`,
+		`alt="Відскануйте камерою телефона: QR-код відкриває сторінку з уже підставленим кодом"`,
+	} {
+		if !strings.Contains(tag, want) {
+			t.Errorf("active QR image tag %s missing %q", tag, want)
+		}
+	}
+	if strings.Contains(tag, snap.PIN) || strings.Contains(tag, "8765\"") {
+		t.Errorf("QR alt text must not repeat the code or the address: %s", tag)
+	}
+	if strings.Contains(active, `<div id="pairing-qr-box" class="pairing-qr-box" hidden>`) {
+		t.Error("active page must show the QR box")
+	}
+	last := -1
+	for _, marker := range []string{`id="pairing-url"`, `id="pairing-pin"`, `id="pairing-qr"`, `id="pairing-remaining"`} {
+		idx := strings.Index(active, marker)
+		if idx <= last {
+			t.Fatalf("%q (at %d) must come after the previous marker (at %d)", marker, idx, last)
+		}
+		last = idx
+	}
+
+	// No LAN IP detected: nothing to put in the QR code.
+	ui.detectNetwork = func() LANNetworkInfo { return LANNetworkInfo{} }
+	if st := status(""); st.QRImageURL != "" || st.URL != "" {
+		t.Errorf("without a LAN IP the status must have no url/qr_url: %+v", st)
+	}
+	if rec := get("/api/pairing/qr.svg"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET /api/pairing/qr.svg without a LAN IP status = %d, want 404", rec.Code)
+	}
+
+	// After the transfer closes the QR code is gone.
+	ui.detectNetwork = newTestNetwork
+	ui.pairing.Cancel()
+	if rec := get("/api/pairing/qr.svg?ip=192.168.1.42&session=" + session); rec.Code != http.StatusNotFound {
+		t.Errorf("GET QR after cancel status = %d, want 404", rec.Code)
 	}
 }
 

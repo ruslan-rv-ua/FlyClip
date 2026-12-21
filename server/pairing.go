@@ -94,6 +94,7 @@ type pairingFormPageData struct {
 	Intro        string
 	PINLabel     string
 	PINHint      string
+	PINValue     string
 	SubmitLabel  string
 	TokenNote    string
 	ErrorMessage string
@@ -147,6 +148,9 @@ var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctyp
         inputmode="numeric"
         pattern="[0-9]{4}"
         maxlength="4"
+        {{- if .PINValue}}
+        value="{{.PINValue}}"
+        {{- end}}
         autocomplete="one-time-code"
         required
         autofocus
@@ -424,8 +428,18 @@ func (s *PairingService) Handler() http.Handler {
 				http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			s.logger.Infof("pairing: client=%s opened Wi-Fi PIN form", clientAddr)
-			s.renderFormPage(w, r, http.StatusOK, lang, "")
+			// The QR code in the Web UI opens /?pin=NNNN: only fill in the form here. The code is not
+			// checked and no attempt is used until the form is submitted, and it is never logged.
+			prefill := strings.TrimSpace(r.URL.Query().Get("pin"))
+			if !isFourDigitPIN(prefill) {
+				prefill = ""
+			}
+			if prefill != "" {
+				s.logger.Infof("pairing: client=%s opened Wi-Fi PIN form (code prefilled from QR)", clientAddr)
+			} else {
+				s.logger.Infof("pairing: client=%s opened Wi-Fi PIN form", clientAddr)
+			}
+			s.renderPrefilledFormPage(w, r, lang, prefill)
 
 		case "/download/flyclip.lua":
 			if r.Method != http.MethodPost {
@@ -517,13 +531,28 @@ func (s *PairingService) respondFailedPIN(w http.ResponseWriter, r *http.Request
 }
 
 func (s *PairingService) renderFormPage(w http.ResponseWriter, r *http.Request, statusCode int, lang, errMsg string) {
+	s.renderForm(w, r, statusCode, lang, errMsg, "")
+}
+
+// renderPrefilledFormPage renders the PIN form with pin already in the field (opened from the QR
+// code), or the empty form when pin is "". Focus stays on the PIN field either way.
+func (s *PairingService) renderPrefilledFormPage(w http.ResponseWriter, r *http.Request, lang, pin string) {
+	s.renderForm(w, r, http.StatusOK, lang, "", pin)
+}
+
+func (s *PairingService) renderForm(w http.ResponseWriter, r *http.Request, statusCode int, lang, errMsg, prefillPIN string) {
+	hintKey := "pairing.pin_hint"
+	if prefillPIN != "" {
+		hintKey = "pairing.pin_hint_prefilled"
+	}
 	data := pairingFormPageData{
 		Lang:         lang,
 		PageTitle:    s.localizer.T(lang, "pairing.page_title"),
 		Heading:      s.localizer.T(lang, "pairing.heading"),
 		Intro:        s.localizer.T(lang, "pairing.intro"),
 		PINLabel:     s.localizer.T(lang, "pairing.pin_label"),
-		PINHint:      s.localizer.T(lang, "pairing.pin_hint"),
+		PINHint:      s.localizer.T(lang, hintKey),
+		PINValue:     prefillPIN,
 		SubmitLabel:  s.localizer.T(lang, "pairing.submit"),
 		TokenNote:    s.localizer.T(lang, "pairing.token_note"),
 		ErrorMessage: errMsg,

@@ -84,6 +84,7 @@ type pairingView struct {
 	SessionID          uint64
 	URL                string
 	URLUnavailable     string
+	QRImageURL         string
 	PIN                string
 	PINSpaced          string
 	PINAria            string
@@ -93,51 +94,52 @@ type pairingView struct {
 }
 
 type webUITextView struct {
-	PageTitle              string
-	Subtitle               string
-	VersionLabel           string
-	NavLog                 string
-	StatusSection          string
-	LANIPLabel             string
-	LANIPUnavailable       string
-	OtherIPsSummary        string
-	Copy                   string
-	CopyIPAria             string
-	CopyPortAria           string
-	CopyTokenAria          string
-	SettingsSection        string
-	LANPortLabel           string
-	LANPortHint            string
-	TokenLabel             string
-	TokenHint              string
-	TokenRegenerate        string
-	TokenShortWarning      string
-	OpenUIOnStartLabel     string
-	VerboseLogLabel        string
-	VerboseLogHint         string
-	LanguageLabel          string
-	LanguageAutoOption     string
-	Save                   string
-	PluginSection          string
-	PluginIntro            string
-	PluginIPLabel          string
-	PluginIPHint           string
-	PluginDownloadPC       string
-	PluginWiFiStart        string
-	PluginWiFiCancel       string
-	PluginTokenNote        string
-	PairingActiveHeading   string
-	PairingActiveSteps     string
-	PairingURLLabel        string
-	PairingCopyURLAria     string
-	PairingPINLabel        string
-	PairingCopyPINAria     string
-	PairingRemainingLabel  string
-	PairingAttemptsLabel   string
-	SecuritySection        string
-	SecurityP1             string
-	SecurityP2             string
-	SecurityP3             string
+	PageTitle             string
+	Subtitle              string
+	VersionLabel          string
+	NavLog                string
+	StatusSection         string
+	LANIPLabel            string
+	LANIPUnavailable      string
+	OtherIPsSummary       string
+	Copy                  string
+	CopyIPAria            string
+	CopyPortAria          string
+	CopyTokenAria         string
+	SettingsSection       string
+	LANPortLabel          string
+	LANPortHint           string
+	TokenLabel            string
+	TokenHint             string
+	TokenRegenerate       string
+	TokenShortWarning     string
+	OpenUIOnStartLabel    string
+	VerboseLogLabel       string
+	VerboseLogHint        string
+	LanguageLabel         string
+	LanguageAutoOption    string
+	Save                  string
+	PluginSection         string
+	PluginIntro           string
+	PluginIPLabel         string
+	PluginIPHint          string
+	PluginDownloadPC      string
+	PluginWiFiStart       string
+	PluginWiFiCancel      string
+	PluginTokenNote       string
+	PairingActiveHeading  string
+	PairingActiveSteps    string
+	PairingURLLabel       string
+	PairingCopyURLAria    string
+	PairingPINLabel       string
+	PairingCopyPINAria    string
+	PairingQRAlt          string
+	PairingRemainingLabel string
+	PairingAttemptsLabel  string
+	SecuritySection       string
+	SecurityP1            string
+	SecurityP2            string
+	SecurityP3            string
 }
 
 type webUIFormView struct {
@@ -243,6 +245,7 @@ type pairingAPIResponse struct {
 	Status         PairingSnapshot `json:"status"`
 	URL            string          `json:"url,omitempty"`
 	URLUnavailable string          `json:"url_unavailable,omitempty"`
+	QRImageURL     string          `json:"qr_url,omitempty"`
 	PINAria        string          `json:"pin_aria,omitempty"`
 	LANPort        int             `json:"lan_port"`
 	OutcomeMessage string          `json:"outcome_message,omitempty"`
@@ -344,6 +347,7 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	s.mux.HandleFunc("POST /api/token/generate", s.handleGenerateTokenJSON)
 	s.mux.HandleFunc("POST /token/preview", s.handleGenerateTokenPreview)
 	s.mux.HandleFunc("GET /api/pairing/status", s.handlePairingStatusJSON)
+	s.mux.HandleFunc("GET /api/pairing/qr.svg", s.handlePairingQRSVG)
 	s.mux.HandleFunc("POST /api/pairing/start", s.handlePairingStartJSON)
 	s.mux.HandleFunc("POST /api/pairing/cancel", s.handlePairingCancelJSON)
 	s.mux.HandleFunc("POST /pairing/start", s.handlePairingStartForm)
@@ -467,6 +471,37 @@ func (s *WebUIServer) handlePairingStatusJSON(w http.ResponseWriter, r *http.Req
 	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, ""))
 }
 
+// handlePairingQRSVG serves the QR code for the active Wi-Fi transfer: the phone page address on the
+// selected LAN IP with the one-time code prefilled. Without an active session or a LAN IP there is
+// nothing to scan, so it answers 404 (the dialog hides the image then).
+func (s *WebUIServer) handlePairingQRSVG(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	snap := s.pairing.Status()
+	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
+	if !snap.Active || snap.PIN == "" || selectedIP == "" {
+		http.NotFound(w, r)
+		return
+	}
+	svg, err := QRCodeSVG(pairingPhoneQRURL(selectedIP, cfg.LANPort, snap.PIN))
+	if err != nil {
+		s.logger.Errorf("webui: pairing QR code generation failed: %v", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(svg))
+}
+
+// pairingQRImageURL is the Web UI address of the QR image; the session number keeps the browser
+// from showing a QR code of an earlier transfer.
+func pairingQRImageURL(selectedIP string, sessionID uint64) string {
+	q := url.Values{}
+	q.Set("ip", selectedIP)
+	q.Set("session", strconv.FormatUint(sessionID, 10))
+	return "/api/pairing/qr.svg?" + q.Encode()
+}
+
 func (s *WebUIServer) handlePairingStartJSON(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
 	if !s.validCSRF(r) {
@@ -557,6 +592,9 @@ func (s *WebUIServer) buildPairingAPIResponse(cfg Config, snap PairingSnapshot, 
 	}
 	if selectedIP != "" {
 		resp.URL = fmt.Sprintf("http://%s:%d", selectedIP, cfg.LANPort)
+		if snap.Active {
+			resp.QRImageURL = pairingQRImageURL(selectedIP, snap.SessionID)
+		}
 	} else {
 		resp.URLUnavailable = s.localizer.Tf(cfg.Language, "ui.pairing_url_unavailable", cfg.LANPort)
 	}
@@ -810,6 +848,9 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 	}
 	if selectedPluginIP != "" {
 		pView.URL = fmt.Sprintf("http://%s:%d", selectedPluginIP, savedCfg.LANPort)
+		if snap.Active {
+			pView.QRImageURL = pairingQRImageURL(selectedPluginIP, snap.SessionID)
+		}
 	} else {
 		pView.URLUnavailable = s.localizer.Tf(langPref, "ui.pairing_url_unavailable", savedCfg.LANPort)
 	}
@@ -857,6 +898,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		PairingCopyURLAria:    s.localizer.T(langPref, "ui.pairing_copy_url_aria"),
 		PairingPINLabel:       s.localizer.T(langPref, "ui.pairing_pin_label"),
 		PairingCopyPINAria:    s.localizer.T(langPref, "ui.pairing_copy_pin_aria"),
+		PairingQRAlt:          s.localizer.T(langPref, "ui.pairing_qr_alt"),
 		PairingRemainingLabel: s.localizer.T(langPref, "ui.pairing_remaining_label"),
 		PairingAttemptsLabel:  s.localizer.T(langPref, "ui.pairing_attempts_label"),
 		SecuritySection:       s.localizer.T(langPref, "ui.security_section"),

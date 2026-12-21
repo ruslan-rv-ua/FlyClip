@@ -27,6 +27,8 @@
   const pairingURLCode = document.getElementById("pairing-url");
   const pairingURLUnavailable = document.getElementById("pairing-url-unavailable");
   const pairingPINCode = document.getElementById("pairing-pin");
+  const pairingQRBox = document.getElementById("pairing-qr-box");
+  const pairingQRImg = document.getElementById("pairing-qr");
   const pairingRemainingEl = document.getElementById("pairing-remaining");
   const pairingAttemptsEl = document.getElementById("pairing-attempts");
 
@@ -285,7 +287,28 @@
       pairingURLRow.hidden = false;
       if (pairingURLUnavailable) pairingURLUnavailable.hidden = true;
       if (pairingDescURL) pairingDescURL.textContent = phoneURL;
+      setPairingQR(pairingQRURL(ip, watchedSessionID));
     }
+  }
+
+  function pairingQRURL(ip, sessionID) {
+    if (!ip || !sessionID) return "";
+    return "/api/pairing/qr.svg?ip=" + encodeURIComponent(ip) + "&session=" + encodeURIComponent(String(sessionID));
+  }
+
+  // Shows the QR code image for src, or hides it when src is empty (no LAN IP or no transfer).
+  // The image is only reloaded when its address changes, not on every status poll.
+  function setPairingQR(src) {
+    if (!pairingQRBox || !pairingQRImg) return;
+    if (!src) {
+      pairingQRBox.hidden = true;
+      pairingQRImg.removeAttribute("src");
+      return;
+    }
+    if (pairingQRImg.getAttribute("src") !== src) {
+      pairingQRImg.setAttribute("src", src);
+    }
+    pairingQRBox.hidden = false;
   }
 
   function openPairingDialog() {
@@ -348,6 +371,7 @@
     if (pairingDescPIN) {
       pairingDescPIN.textContent = "";
     }
+    setPairingQR("");
   }
 
   function applyPairingPayload(data) {
@@ -394,6 +418,7 @@
     if (pairingDescURL) {
       pairingDescURL.textContent = data.url || data.url_unavailable || "";
     }
+    setPairingQR(data.qr_url || "");
     if (pairingPINCode) {
       pairingPINCode.textContent = st.pin || "";
       if (data.pin_aria) {

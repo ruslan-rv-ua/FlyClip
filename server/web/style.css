@@ -613,6 +613,39 @@ a.btn {
   gap: 0.85rem;
 }
 
+/* Address and code on the left, the QR code beside them; below them on narrow screens. */
+.pairing-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.pairing-main .pairing-grid {
+  grid-template-columns: 1fr;
+}
+
+.pairing-qr-box {
+  justify-self: center;
+  padding: 0.5rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--border);
+  /* Always white, also in the dark theme: cameras need dark modules on a light background. */
+  background: #ffffff;
+  line-height: 0;
+}
+
+.pairing-qr-box[hidden] {
+  display: none;
+}
+
+.pairing-qr {
+  display: block;
+  width: 11rem;
+  height: 11rem;
+  max-width: 100%;
+}
+
 .pairing-box {
   padding: 0.7rem 0.8rem;
   border-radius: 0.55rem;
@@ -880,6 +913,12 @@ details[open] > summary .chevron {
   }
 
   .pairing-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .pairing-main {
     grid-template-columns: 1fr;
   }
 }

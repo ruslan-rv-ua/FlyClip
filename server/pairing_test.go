@@ -210,6 +210,104 @@ func TestPairingActiveFormAndSingleUseDownload(t *testing.T) {
 	}
 }
 
+func TestPairingFormPrefillsPINFromQRWithoutUsingAttempts(t *testing.T) {
+	svc, _ := newTestPairing(t, "en", "0429", nil)
+	logger := NewActivityLogger(ActivityLoggerConfig{
+		DataDir:   t.TempDir(),
+		IsVerbose: func() bool { return true },
+	})
+	svc.logger = logger
+	if _, err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	getForm := func(query string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://192.168.1.50:8765/"+query, nil)
+		rec := httptest.NewRecorder()
+		svc.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /%s status = %d, want 200", query, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	pinInputTag := func(body string) string {
+		t.Helper()
+		start := strings.Index(body, "<input")
+		if start < 0 {
+			t.Fatalf("PIN input missing: %s", body)
+		}
+		end := strings.Index(body[start:], ">")
+		if end < 0 {
+			t.Fatalf("unterminated PIN input: %s", body)
+		}
+		return body[start : start+end+1]
+	}
+
+	// Opened from the QR code: the code is in the field, the hint says so, focus stays on the field.
+	prefilled := getForm("?pin=0429")
+	input := pinInputTag(prefilled)
+	for _, want := range []string{`value="0429"`, `autofocus`, `aria-describedby="pin-hint"`} {
+		if !strings.Contains(input, want) {
+			t.Errorf("prefilled PIN input %s missing %q", input, want)
+		}
+	}
+	if !strings.Contains(prefilled, "The code is already filled in from the QR code.") {
+		t.Error("prefilled form must show the prefilled hint")
+	}
+	if strings.Contains(prefilled, "4 digits only.") {
+		t.Error("prefilled form must not show the manual-entry hint")
+	}
+	if strings.Count(prefilled, "autofocus") != 1 {
+		t.Error("only the PIN field may have autofocus")
+	}
+
+	// Anything but exactly 4 digits is ignored: empty field and the usual hint.
+	for _, query := range []string{"", "?pin=12", "?pin=abcd", "?pin=12345", "?pin=%3Cb%3E", "?pin="} {
+		body := getForm(query)
+		if strings.Contains(pinInputTag(body), "value=") {
+			t.Errorf("GET /%s must not prefill the PIN field: %s", query, pinInputTag(body))
+		}
+		if !strings.Contains(body, "4 digits only.") {
+			t.Errorf("GET /%s must show the manual-entry hint", query)
+		}
+	}
+
+	// Opening the page, even with a wrong code in the address, neither checks the code nor uses attempts.
+	getForm("?pin=9999")
+	if st := svc.Status(); !st.Active || st.AttemptsRemaining != 3 {
+		t.Fatalf("GET with ?pin= must not use attempts or close the session: %+v", st)
+	}
+
+	// The code itself never reaches the activity log.
+	entries, err := logger.ReadEntries(300, false)
+	if err != nil {
+		t.Fatalf("ReadEntries: %v", err)
+	}
+	sawPrefill := false
+	for _, e := range entries {
+		if strings.Contains(e, "0429") || strings.Contains(e, "9999") {
+			t.Errorf("log entry leaks the PIN: %q", e)
+		}
+		if strings.Contains(e, "opened Wi-Fi PIN form (code prefilled from QR)") {
+			sawPrefill = true
+		}
+	}
+	if !sawPrefill {
+		t.Errorf("log must note that the form was opened with a prefilled code; entries=%v", entries)
+	}
+
+	// The file is still sent only by the form POST.
+	form := url.Values{"pin": {"0429"}}
+	postReq := httptest.NewRequest(http.MethodPost, "http://192.168.1.50:8765/download/flyclip.lua", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	svc.Handler().ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK || svc.Status().Active {
+		t.Fatalf("POST after prefilled GET: status=%d active=%v", postRec.Code, svc.Status().Active)
+	}
+}
+
 func TestPairingThreeFailedAttemptsAutoCloses(t *testing.T) {
 	svc, _ := newTestPairing(t, "en", "1357", nil)
 	if _, err := svc.Start(); err != nil {

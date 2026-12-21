@@ -317,6 +317,7 @@
             <p id="pairing-steps" class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
             <p id="pairing-dialog-desc" hidden><span id="pairing-desc-url">{{if .Pairing.URL}}{{.Pairing.URL}}{{else}}{{.Pairing.URLUnavailable}}{{end}}</span> <span id="pairing-desc-pin">{{.Pairing.PINAria}}</span></p>
 
+            <div class="pairing-main">
             <div class="pairing-grid">
               <div class="pairing-box">
                 <span id="pairing-url-label" class="field-label">{{.T.PairingURLLabel}}</span>
@@ -351,6 +352,16 @@
                     <span>{{.T.Copy}}</span>
                   </button>
                 </div>
+              </div>
+            </div>
+
+              <!--
+                The QR code comes after the address and the code in reading order: for screen reader
+                users those stay the main way, the image only gets a short alt text. It is always
+                black on white (see qr_svg.go) and is hidden while there is no LAN IP to put in it.
+              -->
+              <div id="pairing-qr-box" class="pairing-qr-box" {{if not .Pairing.QRImageURL}}hidden{{end}}>
+                <img id="pairing-qr" class="pairing-qr" {{if .Pairing.QRImageURL}}src="{{.Pairing.QRImageURL}}"{{end}} alt="{{.T.PairingQRAlt}}" width="176" height="176">
               </div>
             </div>
 
