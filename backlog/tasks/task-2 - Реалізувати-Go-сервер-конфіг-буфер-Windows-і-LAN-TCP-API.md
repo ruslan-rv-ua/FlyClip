@@ -1,13 +1,14 @@
 ---
 id: TASK-2
 title: 'Реалізувати Go-сервер: конфіг, буфер Windows і LAN TCP API'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-21T07:08:46Z'
-updated_date: '2026-12-21T09:25:45Z'
+updated_date: '2026-12-21T09:31:53Z'
 field_updated_at:
+  status: '2026-12-21T09:31:53.815Z'
   labels: '2026-12-21T08:01:06.759Z'
-  content: '2026-12-21T09:25:45.046Z'
+  content: '2026-12-21T09:31:53.815Z'
 labels:
   - server
   - go
@@ -27,6 +28,14 @@ ordinal: 2000
 workflow_history:
   - at: '2026-12-21T07:08:47Z'
     status: To Do
+  - at: '2026-12-21T09:26:46Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-21T09:30:20Z'
+    checked: {ac: [1, 2, 3, 4, 5]}
+  - at: '2026-12-21T09:31:53Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -37,11 +46,11 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 data\config.json генерується автоматично поруч із виконуваним файлом (через os.Executable()) з випадковим криптографічно стійким токеном, портами за замовчуванням та open_ui_on_start: false, повертає ознаку першого запуску і зберігається атомарно (сумісно зі Scoop persist junction)
-- [ ] #2 Програма не створює жодних файлів у %APPDATA%/%LOCALAPPDATA% та не пише в реєстр Windows
-- [ ] #3 Читання і запис UTF-8 тексту в буфер Windows працює через Win32 API без CGO і не падає на порожньому буфері або картинці
-- [ ] #4 LAN TCP-сервер на :<lanPort> обробляє одноразові NDJSON-запити (ping, get, set до \n) із таймаутом і лімітом розміру, перевіряє непорожній token (інакше unauthorized), а HTTP-запити (GET / POST) на тому ж порту передає підключеному HTTP-обробнику спарювання (або віддає 403 Forbidden, коли спарювання вимкнене)
-- [ ] #5 Написано unit-тести для конфігурації (портабельний шлях data\, валідація непорожнього токена) та мультиплексування LAN TCP-порту (NDJSON + HTTP fallback)
+- [x] #1 data\config.json генерується автоматично поруч із виконуваним файлом (через os.Executable()) з випадковим криптографічно стійким токеном, портами за замовчуванням та open_ui_on_start: false, повертає ознаку першого запуску і зберігається атомарно (сумісно зі Scoop persist junction)
+- [x] #2 Програма не створює жодних файлів у %APPDATA%/%LOCALAPPDATA% та не пише в реєстр Windows
+- [x] #3 Читання і запис UTF-8 тексту в буфер Windows працює через Win32 API без CGO і не падає на порожньому буфері або картинці
+- [x] #4 LAN TCP-сервер на :<lanPort> обробляє одноразові NDJSON-запити (ping, get, set до \n) із таймаутом і лімітом розміру, перевіряє непорожній token (інакше unauthorized), а HTTP-запити (GET / POST) на тому ж порту передає підключеному HTTP-обробнику спарювання (або віддає 403 Forbidden, коли спарювання вимкнене)
+- [x] #5 Написано unit-тести для конфігурації (портабельний шлях data\, валідація непорожнього токена) та мультиплексування LAN TCP-порту (NDJSON + HTTP fallback)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -96,3 +105,11 @@ workflow_history:
    - `server/lan_test.go`: `ping`, `get` (текст + порожній буфер), `set` (текст, `""`, відсутнє поле `text`), `unauthorized` + миттєве оновлення токена, `bad_request`, `payload_too_large`, `clipboard_error`, таймаут, HTTP `GET`/`POST` із `nil` (`403`) і кастомним `http.Handler`, паралельні клієнти та graceful shutdown.
    - Перевірка: `go test -race -v ./...`, `go vet ./...`, тестова збірка `go build -o FlyClip.exe ./server` (з видаленням тимчасового `.exe`), перевірка `git status` і позначення AC #1–#5 у `TASK-2`.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Реалізовано ядро Go-сервера на гілці feature/task-2-go-server-core без зовнішніх залежностей (CGO_ENABLED=0): server/config.go (портабельний data\config.json через os.Executable(), 32-hex токен із crypto/rand, атомарне збереження всередині data\, потокобезпечний ConfigStore), server/clipboard_windows.go (Win32 CF_UNICODETEXT через syscall.NewLazyDLL, LockOSThread + retry, безпечна обробка порожнього/нетекстового буфера), server/lan.go (LANServer із bufio.Reader.Peek для NDJSON + опційного http.Handler / 403 Forbidden, ізольовані readFrame/writeFrame під DRAFT-6, ліміт 1 МБ, таймаут 5 с, subtle.ConstantTimeCompare), server/main.go (headless-запуск із graceful shutdown) та unit-тести (config_test.go, clipboard_test.go, lan_test.go). Пройдено go vet ./..., go test -v ./..., go test -race ./... та CGO_ENABLED=0 go build ./server.
+
+Також пройдено живий Win32-тест буфера обміну (FLYCLIP_TEST_WIN32_CLIPBOARD=1 TestWindowsClipboardLive).
+<!-- SECTION:NOTES:END -->
