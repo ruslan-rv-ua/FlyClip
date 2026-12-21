@@ -4,10 +4,10 @@ title: 'Реалізувати Go-сервер: конфіг, буфер Windows
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:46Z'
-updated_date: '2026-12-21T09:05:26Z'
+updated_date: '2026-12-21T09:25:45Z'
 field_updated_at:
   labels: '2026-12-21T08:01:06.759Z'
-  content: '2026-12-21T09:05:26.023Z'
+  content: '2026-12-21T09:25:45.046Z'
 labels:
   - server
   - go
@@ -43,3 +43,56 @@ workflow_history:
 - [ ] #4 LAN TCP-сервер на :<lanPort> обробляє одноразові NDJSON-запити (ping, get, set до \n) із таймаутом і лімітом розміру, перевіряє непорожній token (інакше unauthorized), а HTTP-запити (GET / POST) на тому ж порту передає підключеному HTTP-обробнику спарювання (або віддає 403 Forbidden, коли спарювання вимкнене)
 - [ ] #5 Написано unit-тести для конфігурації (портабельний шлях data\, валідація непорожнього токена) та мультиплексування LAN TCP-порту (NDJSON + HTTP fallback)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. **Git-гілка (`git-flow-next`):**
+   - Створити топік-гілку від `develop`: `git flow feature start task-2-go-server-core`.
+
+2. **Структура файлів (`server/`, плоский `package main`, чистий stdlib без зовнішніх залежностей):**
+   - `server/config.go` і `server/config_test.go` — портабельна конфігурація `data\config.json` і потокобезпечний `ConfigStore`.
+   - `server/clipboard_windows.go` і `server/clipboard_test.go` — інтерфейс `Clipboard`, Win32 API (`user32.dll` / `kernel32.dll` через `syscall.NewLazyDLL`, без CGO) та UTF-16LE утиліти.
+   - `server/lan.go` і `server/lan_test.go` — `LANServer` із мультиплексуванням `bufio.Reader.Peek` (NDJSON + опційний `http.Handler` / `403 Forbidden`) та ізольованими `readFrame` / `writeFrame` під `DRAFT-6`.
+   - `server/main.go` — мінімальна headless-точка входу із graceful shutdown по `SIGINT`/`SIGTERM`.
+
+3. **Конфігурація та `ConfigStore` (`server/config.go`):**
+   - Поля `Config`:
+     - `lan_port` (`8765`), `ui_port` (`8766`), `token` (32 hex-символи з 16 криптографічно стійких байтів через `crypto/rand`), `language` (`""`, автовизначення мови Windows у `TASK-3`), `open_ui_on_start` (`false`).
+   - Портабельний шлях: `DefaultDataDir()` визначає директорію виконуваного файлу через `os.Executable()` і повертає `filepath.Join(filepath.Dir(exePath), "data")` — без жодних звернень до `%APPDATA%`, `%LOCALAPPDATA%` чи реєстру Windows.
+   - `LoadOrCreateConfig(dataDir)` повертає `(Config, isFirstRun, error)`:
+     - якщо `data\config.json` не існує — створює `data\`, генерує дефолтний конфіг із токеном, атомарно зберігає його й повертає `isFirstRun = true`;
+     - якщо файл існує — парсить JSON і валідує (`strings.TrimSpace(token) != ""`, порти `1..65535`, `lan_port != ui_port`); при пошкодженому JSON або невалідних даних повертає помилку **без перезапису** існуючого файлу.
+   - Атомарне збереження: тимчасовий файл `config-*.tmp` створюється **усередині** `data\` → запис відформатованого JSON (`MarshalIndent` + `\n`) → `Sync()` → `Close()` → `os.Rename` (сумісно зі Scoop `persist` junction).
+   - Потокобезпечний `ConfigStore` (`sync.RWMutex`): `Get()`, `Token()`, `Update(fn)` — дає `LANServer` миттєво бачити оновлений токен без перезапуску процесу (seam для Web UI у `TASK-3`).
+
+4. **Буфер обміну Windows (`server/clipboard_windows.go`):**
+   - Інтерфейс `Clipboard` (`GetText() (string, error)`, `SetText(string) error`) для чистого мокування в unit-тестах `LANServer`.
+   - `WindowsClipboard` через `syscall.NewLazyDLL("user32.dll")` і `kernel32.dll`: `sync.Mutex` + `runtime.LockOSThread()` на цикл `OpenClipboard(0)`…`CloseClipboard()` із короткими повторними спробами (до 10 × 15 мс) на випадок тимчасового блокування буфера іншим процесом або скрінрідером.
+   - `GetText()`: якщо `CF_UNICODETEXT` недоступний (порожній буфер, картинка, файли) — повертає `"", nil` без помилок; інакше безпечно читає `[]uint16` у межах `GlobalSize` до першого NUL і декодує в UTF-8.
+   - `SetText(text)`: викликає `EmptyClipboard()`; для `""` на цьому завершує (очищає буфер); для непорожнього тексту кодує UTF-8 → UTF-16LE + NUL (коректно обробляючи кирилицю й емодзі/сурогатні пари), виділяє `GMEM_MOVEABLE`, копіює дані й передає в `SetClipboardData` (із `GlobalFree` при збої).
+
+5. **LAN TCP-сервер і мультиплексування (`server/lan.go`):**
+   - `LANServer` із полями `Addr`, `TokenProvider`, `Clipboard`, опційним `HTTPHandler` (`nil` за замовчуванням), `ConnTimeout` (`5s`), `MaxFrameBytes` (`1 MiB`), плюс `Serve` / `ListenAndServe` / `Shutdown` (`sync.WaitGroup` для активних з'єднань).
+   - На кожному з'єднанні встановлюється дедлайн 5 с, створюється `bufio.NewReader(conn)` і через `Peek` визначається гілка:
+     - **HTTP-гілка** (`GET `, `POST ` та інші стандартні HTTP-методи `HEAD`/`PUT`/`DELETE`/`OPTIONS`/`PATCH`):
+       - якщо `HTTPHandler == nil` → записує `HTTP/1.1 403 Forbidden` + `Connection: close` і закриває сокет;
+       - якщо `HTTPHandler != nil` → загортає `(conn, br)` у `peekedConn` + одноразовий `net.Listener` і передає в мінімальний `http.Server` (вимкнений keep-alive, таймаути), що дає повну сумісність зі стандартним `net/http.Handler` у `TASK-3`.
+     - **NDJSON-гілка** (`readFrame` через `io.LimitReader(br, maxBytes+1)` до `\n` і `writeFrame` із `\n`, ізольовані під `DRAFT-6`):
+       - перевищення `1 MiB` → `{"ok":false,"error":"payload_too_large"}\n`;
+       - битий JSON або порожній рядок → `{"ok":false,"error":"bad_request"}\n`;
+       - порожній або невірний токен (`crypto/subtle.ConstantTimeCompare` проти `ConfigStore.Token()`) → `{"ok":false,"error":"unauthorized"}\n`;
+       - `ping` → `{"ok":true}\n`;
+       - `get` → `{"ok":true,"text":"<utf8>"}\n` (поле `"text":""` завжди присутнє для `get`);
+       - `set` → якщо поле `"text"` відсутнє (`nil`) → `bad_request`; якщо `""` — очищає буфер; інакше записує UTF-8 → `{"ok":true}\n`;
+       - збій Win32 буфера → `{"ok":false,"error":"clipboard_error"}\n`; невідома операція → `bad_request`; після відповіді з'єднання закривається.
+
+6. **Headless-точка входу (`server/main.go`):**
+   - Завантажує/створює `data\config.json` через `DefaultDataDir()`, логує версію, шлях до `data\`, ознаку першого запуску та LAN-порт (без токена й вмісту буфера), піднімає `LANServer` із `WindowsClipboard` і `HTTPHandler: nil`, коректно завершується по `SIGINT`/`SIGTERM`.
+
+7. **Тестування та верифікація:**
+   - `server/config_test.go`: автогенерація `data\config.json`, `isFirstRun`, 32-hex токен, атомарне збереження без залишкових `.tmp`, незмінність пошкодженого файлу при помилці, валідація токена й портів, потокобезпечний `ConfigStore`.
+   - `server/clipboard_test.go`: завжди активні unit-тести UTF-16LE (ASCII, кирилиця, емодзі/сурогатні пари, порожній рядок, буфер без NUL, внутрішній NUL) + opt-in живий Win32-тест за `FLYCLIP_TEST_WIN32_CLIPBOARD=1`.
+   - `server/lan_test.go`: `ping`, `get` (текст + порожній буфер), `set` (текст, `""`, відсутнє поле `text`), `unauthorized` + миттєве оновлення токена, `bad_request`, `payload_too_large`, `clipboard_error`, таймаут, HTTP `GET`/`POST` із `nil` (`403`) і кастомним `http.Handler`, паралельні клієнти та graceful shutdown.
+   - Перевірка: `go test -race -v ./...`, `go vet ./...`, тестова збірка `go build -o FlyClip.exe ./server` (з видаленням тимчасового `.exe`), перевірка `git status` і позначення AC #1–#5 у `TASK-2`.
+<!-- SECTION:PLAN:END -->
