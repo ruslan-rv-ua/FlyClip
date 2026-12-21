@@ -1,13 +1,13 @@
 ---
 id: TASK-13
 title: QR-код у Web UI для швидкого Wi-Fi завантаження flyclip.lua на телефон
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T09:05:21Z'
-updated_date: '2026-12-21T19:15:51Z'
+updated_date: '2026-12-21T19:16:53Z'
 field_updated_at:
-  status: '2026-12-21T18:56:58.050Z'
+  status: '2026-12-21T19:16:53.398Z'
   assignee: '2026-12-21T18:56:58.050Z'
   labels: '2026-12-21T18:55:48.027Z'
   content: '2026-12-21T19:15:51.822Z'
@@ -51,6 +51,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-21T19:15:40Z'
     checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
+  - at: '2026-12-21T19:16:53Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
