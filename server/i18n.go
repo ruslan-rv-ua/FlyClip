@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -165,6 +166,77 @@ func (l *Localizer) Resolve(pref string) string {
 		return norm
 	}
 	return DefaultLocale
+}
+
+// ResolveHTTP resolves the language for an HTTP client (such as a phone browser):
+// an explicit non-empty PC preference always wins; when PC language is Auto (""),
+// Accept-Language is matched against supported locales with fallback to the PC locale.
+func (l *Localizer) ResolveHTTP(pref, acceptLanguage string) string {
+	if strings.TrimSpace(pref) != "" {
+		return l.Resolve(pref)
+	}
+	if matched := l.matchAcceptLanguage(acceptLanguage); matched != "" {
+		return matched
+	}
+	return l.Resolve("")
+}
+
+type acceptLangCandidate struct {
+	code  string
+	q     float64
+	order int
+}
+
+func (l *Localizer) matchAcceptLanguage(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return ""
+	}
+	parts := strings.Split(header, ",")
+	candidates := make([]acceptLangCandidate, 0, len(parts))
+	for idx, raw := range parts {
+		part := strings.TrimSpace(raw)
+		if part == "" {
+			continue
+		}
+		tag := part
+		q := 1.0
+		if semi := strings.IndexByte(part, ';'); semi >= 0 {
+			tag = strings.TrimSpace(part[:semi])
+			for _, param := range strings.Split(part[semi+1:], ";") {
+				p := strings.TrimSpace(param)
+				if strings.HasPrefix(strings.ToLower(p), "q=") {
+					val, err := strconv.ParseFloat(strings.TrimSpace(p[2:]), 64)
+					if err == nil {
+						q = val
+					} else {
+						q = 0
+					}
+				}
+			}
+		}
+		if q <= 0 || tag == "" || tag == "*" {
+			continue
+		}
+		code := NormalizeLocale(tag)
+		if _, ok := l.bundles[code]; !ok {
+			continue
+		}
+		candidates = append(candidates, acceptLangCandidate{
+			code:  code,
+			q:     q,
+			order: idx,
+		})
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].q != candidates[j].q {
+			return candidates[i].q > candidates[j].q
+		}
+		return candidates[i].order < candidates[j].order
+	})
+	return candidates[0].code
 }
 
 // T looks up a translation string for the given language preference with fallback to en and then key.

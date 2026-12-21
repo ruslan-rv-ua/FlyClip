@@ -128,3 +128,32 @@ func TestNormalizeLocale(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizerResolveHTTP(t *testing.T) {
+	memFS := fstest.MapFS{
+		"en.json": &fstest.MapFile{Data: []byte(`{"lang.name":"English"}`)},
+		"uk.json": &fstest.MapFile{Data: []byte(`{"lang.name":"Українська"}`)},
+	}
+	loc, err := NewLocalizer(memFS, "en-US")
+	if err != nil {
+		t.Fatalf("NewLocalizer: %v", err)
+	}
+
+	// Explicit PC preference always overrides Accept-Language.
+	if got := loc.ResolveHTTP("uk", "en-US,en;q=0.9"); got != "uk" {
+		t.Errorf("ResolveHTTP(uk, en-US) = %q, want uk", got)
+	}
+	// Auto ("") uses highest-q supported Accept-Language.
+	if got := loc.ResolveHTTP("", "fr-FR,uk-UA;q=0.8,en;q=0.5"); got != "uk" {
+		t.Errorf("ResolveHTTP(auto, fr/uk/en) = %q, want uk", got)
+	}
+	// q=0 excludes language.
+	if got := loc.ResolveHTTP("", "uk;q=0,en;q=0.5"); got != "en" {
+		t.Errorf("ResolveHTTP(auto, uk;q=0) = %q, want en", got)
+	}
+	// Unsupported Accept-Language falls back to PC system locale.
+	locUK, _ := NewLocalizer(memFS, "uk-UA")
+	if got := locUK.ResolveHTTP("", "de-DE,fr;q=0.9"); got != "uk" {
+		t.Errorf("ResolveHTTP(auto, de/fr) on uk PC = %q, want uk", got)
+	}
+}

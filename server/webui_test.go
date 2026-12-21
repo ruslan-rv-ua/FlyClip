@@ -345,3 +345,163 @@ func TestWebUIStaticAssetsAndNoJSFallbacks(t *testing.T) {
 		t.Fatalf("saved token = %q, want manual-token-99", store.Token())
 	}
 }
+
+func TestWebUILocalPluginDownloadAndIPSelection(t *testing.T) {
+	ui, store := newTestWebUI(t, "uk", nil)
+
+	// Default download uses PrimaryIP (192.168.1.42) and UK manifest localization.
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/download/flyclip.lua", nil)
+	rec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /download/flyclip.lua status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="flyclip.lua"` {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"-- УВАГА / WARNING:",
+		"default = '192.168.1.42',",
+		fmt.Sprintf("default = %d,", store.Get().LANPort),
+		fmt.Sprintf("default = '%s',", store.Token()),
+		"title = 'Надіслати на ПК',",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("local download missing %q", want)
+		}
+	}
+
+	// Selecting another detected interface IP (10.0.0.5) embeds it.
+	reqOther := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/download/flyclip.lua?ip=10.0.0.5", nil)
+	recOther := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recOther, reqOther)
+	if !strings.Contains(recOther.Body.String(), "default = '10.0.0.5',") {
+		t.Error("local download did not apply valid selected adapter IP 10.0.0.5")
+	}
+
+	// Spoofed/undetected IP parameter must be ignored and fall back to PrimaryIP.
+	reqSpoof := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/download/flyclip.lua?ip=8.8.8.8", nil)
+	recSpoof := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(recSpoof, reqSpoof)
+	if !strings.Contains(recSpoof.Body.String(), "default = '192.168.1.42',") {
+		t.Error("local download accepted spoofed IP instead of falling back to PrimaryIP")
+	}
+}
+
+func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
+	switcher := &stubPortSwitcher{rebound: true}
+	ui, _ := newTestWebUI(t, "uk", switcher)
+
+	// Index HTML must render plugin card, aria-describedby token note on both buttons, and IP selector.
+	idxReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/", nil)
+	idxRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(idxRec, idxReq)
+	idxBody := idxRec.Body.String()
+	for _, want := range []string{
+		`id="plugin-heading"`,
+		`id="plugin-ip"`,
+		`id="plugin-token-note"`,
+		`aria-describedby="plugin-token-note"`,
+		`href="/download/flyclip.lua"`,
+		`action="/pairing/start"`,
+	} {
+		if !strings.Contains(idxBody, want) {
+			t.Errorf("GET / HTML missing %q", want)
+		}
+	}
+
+	// Start pairing without CSRF must fail with 403.
+	noCSRF := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/pairing/start", nil)
+	noCSRFRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(noCSRFRec, noCSRF)
+	if noCSRFRec.Code != http.StatusForbidden {
+		t.Fatalf("POST /api/pairing/start without CSRF status = %d, want 403", noCSRFRec.Code)
+	}
+
+	// Start pairing via JSON API with CSRF.
+	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/pairing/start", nil)
+	startReq.Header.Set("X-CSRF-Token", ui.CSRFToken())
+	startRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/pairing/start status = %d, body = %s", startRec.Code, startRec.Body.String())
+	}
+	var startResp pairingAPIResponse
+	if err := json.Unmarshal(startRec.Body.Bytes(), &startResp); err != nil {
+		t.Fatalf("decode start response: %v", err)
+	}
+	if !startResp.OK || !startResp.Status.Active || !isFourDigitPIN(startResp.Status.PIN) || startResp.URL != "http://192.168.1.42:8765" {
+		t.Fatalf("unexpected start response: %+v", startResp)
+	}
+
+	// Saving ONLY language/open_ui_on_start must NOT close active pairing session.
+	saveLangForm := url.Values{
+		"csrf_token":       {ui.CSRFToken()},
+		"lan_port":         {"8765"},
+		"token":            {ui.store.Token()},
+		"open_ui_on_start": {"1"},
+		"language":         {"en"},
+	}
+	saveLangReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/settings", strings.NewReader(saveLangForm.Encode()))
+	saveLangReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	saveLangReq.Header.Set("Accept", "application/json")
+	saveLangRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(saveLangRec, saveLangReq)
+	if saveLangRec.Code != http.StatusOK {
+		t.Fatalf("save language status = %d", saveLangRec.Code)
+	}
+	var saveLangResp settingsAPIResponse
+	_ = json.Unmarshal(saveLangRec.Body.Bytes(), &saveLangResp)
+	if saveLangResp.PairingClosed || !ui.pairing.Status().Active {
+		t.Fatalf("changing only language/open_ui_on_start must keep pairing active: %+v", saveLangResp)
+	}
+
+	// Saving a new token MUST automatically close active pairing session.
+	saveTokForm := url.Values{
+		"csrf_token": {ui.CSRFToken()},
+		"lan_port":   {"8765"},
+		"token":      {"new-rotated-token-1234"},
+		"language":   {"en"},
+	}
+	saveTokReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/settings", strings.NewReader(saveTokForm.Encode()))
+	saveTokReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	saveTokReq.Header.Set("Accept", "application/json")
+	saveTokRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(saveTokRec, saveTokReq)
+	var saveTokResp settingsAPIResponse
+	_ = json.Unmarshal(saveTokRec.Body.Bytes(), &saveTokResp)
+	if !saveTokResp.PairingClosed || ui.pairing.Status().Active {
+		t.Fatalf("changing token must auto-close active pairing session: %+v", saveTokResp)
+	}
+
+	// No-JS pairing start & cancel forms redirect with 303 and render active panel SSR.
+	formStart := url.Values{"csrf_token": {ui.CSRFToken()}}
+	fStartReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/pairing/start", strings.NewReader(formStart.Encode()))
+	fStartReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	fStartRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(fStartRec, fStartReq)
+	if fStartRec.Code != http.StatusSeeOther || !ui.pairing.Status().Active {
+		t.Fatalf("no-JS POST /pairing/start code=%d active=%v", fStartRec.Code, ui.pairing.Status().Active)
+	}
+
+	// SSR GET / while active includes spaced digit aria-label on PIN.
+	activeRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(activeRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/", nil))
+	if !strings.Contains(activeRec.Body.String(), ui.pairing.Status().PINSpaced) {
+		t.Fatal("SSR active pairing panel missing digit-spaced PIN aria-label")
+	}
+
+	fCancelReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/pairing/cancel", strings.NewReader(formStart.Encode()))
+	fCancelReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	fCancelRec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(fCancelRec, fCancelReq)
+	if fCancelRec.Code != http.StatusSeeOther || ui.pairing.Status().Active {
+		t.Fatalf("no-JS POST /pairing/cancel code=%d active=%v", fCancelRec.Code, ui.pairing.Status().Active)
+	}
+}
+

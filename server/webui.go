@@ -37,10 +37,11 @@ type WebUIConfig struct {
 	Store             *ConfigStore
 	Localizer         *Localizer
 	LANSwitcher       LANPortSwitcher
+	Pairing           *PairingService
 	Version           string
 	DetectNetwork     func() LANNetworkInfo
 	OnLanguageChanged func()
-	ExtraRoutes       func(mux *http.ServeMux) // Extension seam for TASK-7.
+	ExtraRoutes       func(mux *http.ServeMux) // Extension seam for extra local routes.
 }
 
 // WebUIServer serves the semantic HTML settings panel strictly on 127.0.0.1:<uiPort>.
@@ -48,6 +49,7 @@ type WebUIServer struct {
 	store             *ConfigStore
 	localizer         *Localizer
 	lanSwitcher       LANPortSwitcher
+	pairing           *PairingService
 	version           string
 	detectNetwork     func() LANNetworkInfo
 	onLanguageChanged func()
@@ -64,33 +66,67 @@ type otherIPView struct {
 	CopyAria string
 }
 
+type pluginIPOption struct {
+	IP    string
+	Label string
+}
+
+type pairingView struct {
+	Active             bool
+	SessionID          uint64
+	URL                string
+	URLUnavailable     string
+	PIN                string
+	PINSpaced          string
+	PINAria            string
+	RemainingSeconds   int
+	RemainingFormatted string
+	AttemptsRemaining  int
+}
+
 type webUITextView struct {
-	PageTitle          string
-	Subtitle           string
-	VersionLabel       string
-	StatusSection      string
-	LANIPLabel         string
-	LANIPUnavailable   string
-	OtherIPsSummary    string
-	Copy               string
-	CopyIPAria         string
-	CopyPortAria       string
-	CopyTokenAria      string
-	SettingsSection    string
-	LANPortLabel       string
-	LANPortHint        string
-	TokenLabel         string
-	TokenHint          string
-	TokenRegenerate    string
-	TokenShortWarning  string
-	OpenUIOnStartLabel string
-	LanguageLabel      string
-	LanguageAutoOption string
-	Save               string
-	SecuritySummary    string
-	SecurityP1         string
-	SecurityP2         string
-	SecurityP3         string
+	PageTitle              string
+	Subtitle               string
+	VersionLabel           string
+	StatusSection          string
+	LANIPLabel             string
+	LANIPUnavailable       string
+	OtherIPsSummary        string
+	Copy                   string
+	CopyIPAria             string
+	CopyPortAria           string
+	CopyTokenAria          string
+	SettingsSection        string
+	LANPortLabel           string
+	LANPortHint            string
+	TokenLabel             string
+	TokenHint              string
+	TokenRegenerate        string
+	TokenShortWarning      string
+	OpenUIOnStartLabel     string
+	LanguageLabel          string
+	LanguageAutoOption     string
+	Save                   string
+	PluginSection          string
+	PluginIntro            string
+	PluginIPLabel          string
+	PluginIPHint           string
+	PluginDownloadPC       string
+	PluginWiFiStart        string
+	PluginWiFiCancel       string
+	PluginTokenNote        string
+	PairingActiveHeading   string
+	PairingActiveSteps     string
+	PairingURLLabel        string
+	PairingCopyURLAria     string
+	PairingPINLabel        string
+	PairingCopyPINAria     string
+	PairingRemainingLabel  string
+	PairingAttemptsLabel   string
+	SecuritySummary        string
+	SecurityP1             string
+	SecurityP2             string
+	SecurityP3             string
 }
 
 type webUIFormView struct {
@@ -106,6 +142,11 @@ type webUIPageData struct {
 	CSRFToken          string
 	Network            LANNetworkInfo
 	OtherIPs           []otherIPView
+	PluginIPOptions    []pluginIPOption
+	SelectedPluginIP   string
+	DownloadPluginURL  string
+	SavedLANPort       int
+	Pairing            pairingView
 	Form               webUIFormView
 	ShortToken         bool
 	Languages          []LocaleInfo
@@ -121,16 +162,32 @@ type clientMessages struct {
 	CopiedIP          string `json:"copiedIP"`
 	CopiedPort        string `json:"copiedPort"`
 	CopiedToken       string `json:"copiedToken"`
+	CopiedURL         string `json:"copiedURL"`
+	CopiedPIN         string `json:"copiedPIN"`
 	CopyFailed        string `json:"copyFailed"`
 	SaveFailed        string `json:"saveFailed"`
+	PairingStartFail  string `json:"pairingStartFailed"`
 	RequestFailed     string `json:"requestFailed"`
 }
 
 type settingsAPIResponse struct {
-	OK      bool    `json:"ok"`
-	Message string  `json:"message"`
-	Reload  bool    `json:"reload,omitempty"`
-	Config  *Config `json:"config,omitempty"`
+	OK            bool    `json:"ok"`
+	Message       string  `json:"message"`
+	Reload        bool    `json:"reload,omitempty"`
+	PairingClosed bool    `json:"pairing_closed,omitempty"`
+	Config        *Config `json:"config,omitempty"`
+}
+
+type pairingAPIResponse struct {
+	OK             bool            `json:"ok"`
+	Message        string          `json:"message,omitempty"`
+	Status         PairingSnapshot `json:"status"`
+	URL            string          `json:"url,omitempty"`
+	URLUnavailable string          `json:"url_unavailable,omitempty"`
+	PINAria        string          `json:"pin_aria,omitempty"`
+	LANPort        int             `json:"lan_port"`
+	OutcomeMessage string          `json:"outcome_message,omitempty"`
+	OutcomeIsError bool            `json:"outcome_is_error,omitempty"`
 }
 
 // NewWebUIServer constructs a WebUIServer with embedded templates, static assets, and CSRF protection.
@@ -159,6 +216,17 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	if detectNet == nil {
 		detectNet = DetectLANNetworkInfo
 	}
+	pairing := cfg.Pairing
+	if pairing == nil {
+		pairing, err = NewPairingService(PairingConfig{
+			Store:         cfg.Store,
+			Localizer:     cfg.Localizer,
+			DetectNetwork: detectNet,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init default pairing service: %w", err)
+		}
+	}
 	ver := strings.TrimSpace(cfg.Version)
 	if ver == "" {
 		ver = "dev"
@@ -168,6 +236,7 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 		store:             cfg.Store,
 		localizer:         cfg.Localizer,
 		lanSwitcher:       cfg.LANSwitcher,
+		pairing:           pairing,
 		version:           ver,
 		detectNetwork:     detectNet,
 		onLanguageChanged: cfg.OnLanguageChanged,
@@ -185,9 +254,15 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
 	s.mux.Handle("GET /static/style.css", staticFS)
 	s.mux.Handle("GET /static/app.js", staticFS)
+	s.mux.HandleFunc("GET /download/flyclip.lua", s.handleDownloadPlugin)
 	s.mux.HandleFunc("POST /settings", s.handleSaveSettings)
 	s.mux.HandleFunc("POST /api/token/generate", s.handleGenerateTokenJSON)
 	s.mux.HandleFunc("POST /token/preview", s.handleGenerateTokenPreview)
+	s.mux.HandleFunc("GET /api/pairing/status", s.handlePairingStatusJSON)
+	s.mux.HandleFunc("POST /api/pairing/start", s.handlePairingStartJSON)
+	s.mux.HandleFunc("POST /api/pairing/cancel", s.handlePairingCancelJSON)
+	s.mux.HandleFunc("POST /pairing/start", s.handlePairingStartForm)
+	s.mux.HandleFunc("POST /pairing/cancel", s.handlePairingCancelForm)
 
 	if cfg.ExtraRoutes != nil {
 		cfg.ExtraRoutes(s.mux)
@@ -258,6 +333,7 @@ func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
 	flashMsg := strings.TrimSpace(r.URL.Query().Get("status"))
 	flashErr := strings.TrimSpace(r.URL.Query().Get("error"))
+	selectedIP := strings.TrimSpace(r.URL.Query().Get("ip"))
 	isErr := false
 	if flashErr != "" {
 		flashMsg = flashErr
@@ -270,7 +346,151 @@ func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 		OpenUIOnStart: cfg.OpenUIOnStart,
 		Language:      cfg.Language,
 	}
-	s.renderIndex(w, http.StatusOK, cfg.Language, form, flashMsg, isErr)
+	s.renderIndex(w, http.StatusOK, cfg.Language, form, selectedIP, flashMsg, isErr)
+}
+
+func (s *WebUIServer) handleDownloadPlugin(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	netInfo := s.detectNetwork()
+	host := selectPluginIP(netInfo, r.URL.Query().Get("ip"))
+
+	script, err := PersonalizePlugin(s.localizer, PluginPersonalizationParams{
+		Host:     host,
+		Port:     cfg.LANPort,
+		Token:    cfg.Token,
+		LangPref: cfg.Language,
+	})
+	if err != nil {
+		http.Error(w, s.localizer.T(cfg.Language, "ui.err_download_failed"), http.StatusInternalServerError)
+		return
+	}
+	writePluginAttachment(w, script)
+}
+
+func (s *WebUIServer) handlePairingStatusJSON(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	snap := s.pairing.Status()
+	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
+	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, ""))
+}
+
+func (s *WebUIServer) handlePairingStartJSON(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	if !s.validCSRF(r) {
+		writeJSONResponse(w, http.StatusForbidden, map[string]any{
+			"ok":      false,
+			"message": s.localizer.T(cfg.Language, "ui.err_csrf"),
+		})
+		return
+	}
+	_ = r.ParseForm()
+	selectedIP := selectPluginIP(s.detectNetwork(), r.FormValue("ip"))
+
+	snap, err := s.pairing.Start()
+	if err != nil {
+		writeJSONResponse(w, http.StatusInternalServerError, map[string]any{
+			"ok":      false,
+			"message": s.localizer.T(cfg.Language, "ui.err_pairing_start"),
+		})
+		return
+	}
+
+	msg := s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced)
+	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, msg))
+}
+
+func (s *WebUIServer) handlePairingCancelJSON(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	if !s.validCSRF(r) {
+		writeJSONResponse(w, http.StatusForbidden, map[string]any{
+			"ok":      false,
+			"message": s.localizer.T(cfg.Language, "ui.err_csrf"),
+		})
+		return
+	}
+	s.pairing.Cancel()
+	snap := s.pairing.Status()
+	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
+	msg := s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled")
+	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, msg))
+}
+
+func (s *WebUIServer) handlePairingStartForm(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+	if !s.validCSRF(r) {
+		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_csrf")), http.StatusSeeOther)
+		return
+	}
+	selectedIP := selectPluginIP(s.detectNetwork(), r.FormValue("ip"))
+	snap, err := s.pairing.Start()
+	if err != nil {
+		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_pairing_start")), http.StatusSeeOther)
+		return
+	}
+	msg := s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced)
+	q := url.Values{}
+	q.Set("status", msg)
+	if selectedIP != "" {
+		q.Set("ip", selectedIP)
+	}
+	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
+}
+
+func (s *WebUIServer) handlePairingCancelForm(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+	if !s.validCSRF(r) {
+		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_csrf")), http.StatusSeeOther)
+		return
+	}
+	s.pairing.Cancel()
+	msg := s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled")
+	http.Redirect(w, r, "/?status="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+func (s *WebUIServer) buildPairingAPIResponse(cfg Config, snap PairingSnapshot, selectedIP, msg string) pairingAPIResponse {
+	resp := pairingAPIResponse{
+		OK:      true,
+		Message: msg,
+		Status:  snap,
+		LANPort: cfg.LANPort,
+	}
+	if selectedIP != "" {
+		resp.URL = fmt.Sprintf("http://%s:%d", selectedIP, cfg.LANPort)
+	} else {
+		resp.URLUnavailable = s.localizer.Tf(cfg.Language, "ui.pairing_url_unavailable", cfg.LANPort)
+	}
+	if snap.Active && snap.PINSpaced != "" {
+		resp.PINAria = s.localizer.Tf(cfg.Language, "ui.pairing_pin_aria", snap.PINSpaced)
+	}
+	if !snap.Active {
+		resp.OutcomeMessage, resp.OutcomeIsError = s.pairingOutcomeMessage(cfg.Language, snap.LastOutcome)
+	}
+	return resp
+}
+
+func (s *WebUIServer) pairingOutcomeMessage(langPref string, outcome PairingOutcome) (string, bool) {
+	switch outcome {
+	case PairingOutcomeDownloaded:
+		return s.localizer.T(langPref, "ui.msg_pairing_downloaded"), false
+	case PairingOutcomeCancelled:
+		return s.localizer.T(langPref, "ui.msg_pairing_cancelled"), false
+	case PairingOutcomeExpired:
+		return s.localizer.T(langPref, "ui.msg_pairing_expired"), false
+	case PairingOutcomeLocked:
+		return s.localizer.T(langPref, "ui.msg_pairing_locked"), true
+	case PairingOutcomeConfigChanged:
+		return s.localizer.T(langPref, "ui.msg_pairing_closed_by_config"), false
+	default:
+		return "", false
+	}
 }
 
 func (s *WebUIServer) handleGenerateTokenJSON(w http.ResponseWriter, r *http.Request) {
@@ -315,7 +535,7 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 			Token:         cfg.Token,
 			OpenUIOnStart: cfg.OpenUIOnStart,
 			Language:      cfg.Language,
-		}, s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
+		}, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
 		return
 	}
 
@@ -333,7 +553,7 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 		OpenUIOnStart: r.FormValue("open_ui_on_start") != "",
 		Language:      langPref,
 	}
-	s.renderIndex(w, http.StatusOK, cfg.Language, form, s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
+	s.renderIndex(w, http.StatusOK, cfg.Language, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
 }
 
 func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
@@ -402,6 +622,11 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		s.onLanguageChanged()
 	}
 
+	pairingClosed := false
+	if (cur.LANPort != updated.LANPort || cur.Token != updated.Token) && s.pairing != nil {
+		pairingClosed = s.pairing.CancelForConfigChange()
+	}
+
 	msgKey := "ui.msg_saved"
 	var successMsg string
 	if rebound {
@@ -409,13 +634,17 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 	} else {
 		successMsg = s.localizer.T(updated.Language, msgKey)
 	}
+	if pairingClosed {
+		successMsg = successMsg + " " + s.localizer.T(updated.Language, "ui.msg_pairing_closed_by_config")
+	}
 
 	if wantsJSON {
 		writeJSONResponse(w, http.StatusOK, settingsAPIResponse{
-			OK:      true,
-			Message: successMsg,
-			Reload:  oldResolvedLang != newResolvedLang,
-			Config:  &updated,
+			OK:            true,
+			Message:       successMsg,
+			Reload:        oldResolvedLang != newResolvedLang,
+			PairingClosed: pairingClosed,
+			Config:        &updated,
 		})
 		return
 	}
@@ -434,9 +663,10 @@ func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Reques
 	http.Redirect(w, r, "/?error="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
-func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPref string, form webUIFormView, flashMsg string, flashIsError bool) {
+func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPref string, form webUIFormView, requestedIP, flashMsg string, flashIsError bool) {
 	resolvedLang := s.localizer.Resolve(langPref)
 	netInfo := s.detectNetwork()
+	savedCfg := s.store.Get()
 
 	otherIPs := make([]otherIPView, 0, len(netInfo.Others))
 	for _, iface := range netInfo.Others {
@@ -447,33 +677,75 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		})
 	}
 
+	pluginIPOptions := buildPluginIPOptions(netInfo)
+	selectedPluginIP := selectPluginIP(netInfo, requestedIP)
+	downloadURL := "/download/flyclip.lua"
+	if selectedPluginIP != "" && selectedPluginIP != netInfo.PrimaryIP {
+		downloadURL = "/download/flyclip.lua?ip=" + url.QueryEscape(selectedPluginIP)
+	}
+
+	snap := s.pairing.Status()
+	pView := pairingView{
+		Active:             snap.Active,
+		SessionID:          snap.SessionID,
+		PIN:                snap.PIN,
+		PINSpaced:          snap.PINSpaced,
+		RemainingSeconds:   snap.RemainingSeconds,
+		RemainingFormatted: formatCountdownMMSS(snap.RemainingSeconds),
+		AttemptsRemaining:  snap.AttemptsRemaining,
+	}
+	if selectedPluginIP != "" {
+		pView.URL = fmt.Sprintf("http://%s:%d", selectedPluginIP, savedCfg.LANPort)
+	} else {
+		pView.URLUnavailable = s.localizer.Tf(langPref, "ui.pairing_url_unavailable", savedCfg.LANPort)
+	}
+	if snap.Active && snap.PINSpaced != "" {
+		pView.PINAria = s.localizer.Tf(langPref, "ui.pairing_pin_aria", snap.PINSpaced)
+	}
+
 	tView := webUITextView{
-		PageTitle:          s.localizer.T(langPref, "ui.page_title"),
-		Subtitle:           s.localizer.T(langPref, "ui.subtitle"),
-		VersionLabel:       s.localizer.T(langPref, "ui.version_label"),
-		StatusSection:      s.localizer.T(langPref, "ui.status_section"),
-		LANIPLabel:         s.localizer.T(langPref, "ui.lan_ip_label"),
-		LANIPUnavailable:   s.localizer.T(langPref, "ui.lan_ip_unavailable"),
-		OtherIPsSummary:    s.localizer.Tf(langPref, "ui.other_ips_summary", len(otherIPs)),
-		Copy:               s.localizer.T(langPref, "ui.copy"),
-		CopyIPAria:         s.localizer.T(langPref, "ui.copy_ip_aria"),
-		CopyPortAria:       s.localizer.T(langPref, "ui.copy_port_aria"),
-		CopyTokenAria:      s.localizer.T(langPref, "ui.copy_token_aria"),
-		SettingsSection:    s.localizer.T(langPref, "ui.settings_section"),
-		LANPortLabel:       s.localizer.T(langPref, "ui.lan_port_label"),
-		LANPortHint:        s.localizer.T(langPref, "ui.lan_port_hint"),
-		TokenLabel:         s.localizer.T(langPref, "ui.token_label"),
-		TokenHint:          s.localizer.T(langPref, "ui.token_hint"),
-		TokenRegenerate:    s.localizer.T(langPref, "ui.token_regenerate"),
-		TokenShortWarning:  s.localizer.T(langPref, "ui.token_short_warning"),
-		OpenUIOnStartLabel: s.localizer.T(langPref, "ui.open_ui_on_start_label"),
-		LanguageLabel:      s.localizer.T(langPref, "ui.language_label"),
-		LanguageAutoOption: s.localizer.Tf(langPref, "ui.language_auto", s.localizer.SystemLocaleName()),
-		Save:               s.localizer.T(langPref, "ui.save"),
-		SecuritySummary:    s.localizer.T(langPref, "ui.security_summary"),
-		SecurityP1:         s.localizer.T(langPref, "ui.security_p1"),
-		SecurityP2:         s.localizer.T(langPref, "ui.security_p2"),
-		SecurityP3:         s.localizer.T(langPref, "ui.security_p3"),
+		PageTitle:             s.localizer.T(langPref, "ui.page_title"),
+		Subtitle:              s.localizer.T(langPref, "ui.subtitle"),
+		VersionLabel:          s.localizer.T(langPref, "ui.version_label"),
+		StatusSection:         s.localizer.T(langPref, "ui.status_section"),
+		LANIPLabel:            s.localizer.T(langPref, "ui.lan_ip_label"),
+		LANIPUnavailable:      s.localizer.T(langPref, "ui.lan_ip_unavailable"),
+		OtherIPsSummary:       s.localizer.Tf(langPref, "ui.other_ips_summary", len(otherIPs)),
+		Copy:                  s.localizer.T(langPref, "ui.copy"),
+		CopyIPAria:            s.localizer.T(langPref, "ui.copy_ip_aria"),
+		CopyPortAria:          s.localizer.T(langPref, "ui.copy_port_aria"),
+		CopyTokenAria:         s.localizer.T(langPref, "ui.copy_token_aria"),
+		SettingsSection:       s.localizer.T(langPref, "ui.settings_section"),
+		LANPortLabel:          s.localizer.T(langPref, "ui.lan_port_label"),
+		LANPortHint:           s.localizer.T(langPref, "ui.lan_port_hint"),
+		TokenLabel:            s.localizer.T(langPref, "ui.token_label"),
+		TokenHint:             s.localizer.T(langPref, "ui.token_hint"),
+		TokenRegenerate:       s.localizer.T(langPref, "ui.token_regenerate"),
+		TokenShortWarning:     s.localizer.T(langPref, "ui.token_short_warning"),
+		OpenUIOnStartLabel:    s.localizer.T(langPref, "ui.open_ui_on_start_label"),
+		LanguageLabel:         s.localizer.T(langPref, "ui.language_label"),
+		LanguageAutoOption:    s.localizer.Tf(langPref, "ui.language_auto", s.localizer.SystemLocaleName()),
+		Save:                  s.localizer.T(langPref, "ui.save"),
+		PluginSection:         s.localizer.T(langPref, "ui.plugin_section"),
+		PluginIntro:           s.localizer.T(langPref, "ui.plugin_intro"),
+		PluginIPLabel:         s.localizer.T(langPref, "ui.plugin_ip_label"),
+		PluginIPHint:          s.localizer.T(langPref, "ui.plugin_ip_hint"),
+		PluginDownloadPC:      s.localizer.T(langPref, "ui.plugin_download_pc"),
+		PluginWiFiStart:       s.localizer.T(langPref, "ui.plugin_wifi_start"),
+		PluginWiFiCancel:      s.localizer.T(langPref, "ui.plugin_wifi_cancel"),
+		PluginTokenNote:       s.localizer.T(langPref, "ui.plugin_token_note"),
+		PairingActiveHeading:  s.localizer.T(langPref, "ui.pairing_active_heading"),
+		PairingActiveSteps:    s.localizer.T(langPref, "ui.pairing_active_steps"),
+		PairingURLLabel:       s.localizer.T(langPref, "ui.pairing_url_label"),
+		PairingCopyURLAria:    s.localizer.T(langPref, "ui.pairing_copy_url_aria"),
+		PairingPINLabel:       s.localizer.T(langPref, "ui.pairing_pin_label"),
+		PairingCopyPINAria:    s.localizer.T(langPref, "ui.pairing_copy_pin_aria"),
+		PairingRemainingLabel: s.localizer.T(langPref, "ui.pairing_remaining_label"),
+		PairingAttemptsLabel:  s.localizer.T(langPref, "ui.pairing_attempts_label"),
+		SecuritySummary:       s.localizer.T(langPref, "ui.security_summary"),
+		SecurityP1:            s.localizer.T(langPref, "ui.security_p1"),
+		SecurityP2:            s.localizer.T(langPref, "ui.security_p2"),
+		SecurityP3:            s.localizer.T(langPref, "ui.security_p3"),
 	}
 
 	jsPayload, _ := json.Marshal(clientMessages{
@@ -482,8 +754,11 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		CopiedIP:          s.localizer.T(langPref, "ui.msg_copied_ip"),
 		CopiedPort:        s.localizer.T(langPref, "ui.msg_copied_port"),
 		CopiedToken:       s.localizer.T(langPref, "ui.msg_copied_token"),
+		CopiedURL:         s.localizer.T(langPref, "ui.msg_copied_url"),
+		CopiedPIN:         s.localizer.T(langPref, "ui.msg_copied_pin"),
 		CopyFailed:        s.localizer.T(langPref, "ui.msg_copy_failed"),
 		SaveFailed:        s.localizer.T(langPref, "ui.err_save_failed"),
+		PairingStartFail:  s.localizer.T(langPref, "ui.err_pairing_start"),
 		RequestFailed:     s.localizer.T(langPref, "ui.err_request_failed"),
 	})
 
@@ -493,6 +768,11 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		CSRFToken:          s.csrfToken,
 		Network:            netInfo,
 		OtherIPs:           otherIPs,
+		PluginIPOptions:    pluginIPOptions,
+		SelectedPluginIP:   selectedPluginIP,
+		DownloadPluginURL:  downloadURL,
+		SavedLANPort:       savedCfg.LANPort,
+		Pairing:            pView,
 		Form:               form,
 		ShortToken:         isShortToken(form.Token),
 		Languages:          s.localizer.Languages(),
@@ -505,6 +785,54 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(statusCode)
 	_ = s.tmpl.Execute(w, data)
+}
+
+func buildPluginIPOptions(netInfo LANNetworkInfo) []pluginIPOption {
+	if netInfo.PrimaryIP == "" && len(netInfo.Others) == 0 {
+		return nil
+	}
+	opts := make([]pluginIPOption, 0, 1+len(netInfo.Others))
+	if netInfo.PrimaryIP != "" {
+		opts = append(opts, pluginIPOption{
+			IP:    netInfo.PrimaryIP,
+			Label: netInfo.PrimaryIP,
+		})
+	}
+	for _, iface := range netInfo.Others {
+		label := iface.IP
+		if iface.Name != "" {
+			label = fmt.Sprintf("%s (%s)", iface.IP, iface.Name)
+		}
+		opts = append(opts, pluginIPOption{
+			IP:    iface.IP,
+			Label: label,
+		})
+	}
+	return opts
+}
+
+// selectPluginIP validates requestedIP against currently detected active LAN IPs,
+// falling back to PrimaryIP so external links cannot inject arbitrary hosts.
+func selectPluginIP(netInfo LANNetworkInfo, requestedIP string) string {
+	req := strings.TrimSpace(requestedIP)
+	if req != "" {
+		if req == netInfo.PrimaryIP {
+			return req
+		}
+		for _, iface := range netInfo.Others {
+			if req == iface.IP {
+				return req
+			}
+		}
+	}
+	return netInfo.PrimaryIP
+}
+
+func formatCountdownMMSS(seconds int) string {
+	if seconds < 0 {
+		seconds = 0
+	}
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
 func (s *WebUIServer) validCSRF(r *http.Request) bool {

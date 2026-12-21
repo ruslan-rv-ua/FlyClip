@@ -220,6 +220,122 @@
           </form>
         </section>
 
+        <section
+          class="card card-plugin"
+          aria-labelledby="plugin-heading"
+          data-lan-port="{{.SavedLANPort}}"
+          data-selected-ip="{{.SelectedPluginIP}}"
+          data-pairing-active="{{if .Pairing.Active}}1{{else}}0{{end}}"
+          data-pairing-session-id="{{.Pairing.SessionID}}"
+          data-pairing-remaining="{{.Pairing.RemainingSeconds}}">
+          <div class="section-head">
+            <span class="section-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+            </span>
+            <h2 id="plugin-heading">{{.T.PluginSection}}</h2>
+          </div>
+
+          <p class="plugin-intro">{{.T.PluginIntro}}</p>
+
+          {{if gt (len .PluginIPOptions) 1}}
+          <div class="field plugin-ip-field">
+            <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
+            <select id="plugin-ip" name="plugin_ip" aria-describedby="plugin-ip-hint">
+              {{range .PluginIPOptions}}
+              <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
+              {{end}}
+            </select>
+            <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
+          </div>
+          {{end}}
+
+          <div class="plugin-actions">
+            <form id="pairing-start-form" method="post" action="/pairing/start">
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" id="pairing-start-ip" name="ip" value="{{.SelectedPluginIP}}">
+              <button type="submit" id="pairing-start-btn" class="btn btn-primary" aria-describedby="plugin-token-note">
+                <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <circle cx="12" cy="19.5" r="1"></circle>
+                </svg>
+                <span>{{.T.PluginWiFiStart}}</span>
+              </button>
+            </form>
+
+            <a id="download-plugin-link" class="btn btn-secondary" href="{{.DownloadPluginURL}}" download="flyclip.lua" aria-describedby="plugin-token-note">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>{{.T.PluginDownloadPC}}</span>
+            </a>
+          </div>
+
+          <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
+
+          <div id="pairing-active-panel" class="pairing-panel" tabindex="-1" aria-labelledby="pairing-active-heading" {{if not .Pairing.Active}}hidden{{end}}>
+            <div class="pairing-panel-head">
+              <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
+              <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <button type="submit" id="pairing-cancel-btn" class="btn btn-danger btn-compact">
+                  <span>{{.T.PluginWiFiCancel}}</span>
+                </button>
+              </form>
+            </div>
+
+            <p class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
+
+            <div class="pairing-grid">
+              <div class="pairing-box">
+                <span id="pairing-url-label" class="field-label">{{.T.PairingURLLabel}}</span>
+                <div id="pairing-url-row" class="pairing-value-row" {{if not .Pairing.URL}}hidden{{end}}>
+                  <code id="pairing-url" class="value-code pairing-url" aria-labelledby="pairing-url-label">{{.Pairing.URL}}</code>
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-url" data-copy-kind="url" aria-label="{{.T.PairingCopyURLAria}}">
+                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>{{.T.Copy}}</span>
+                  </button>
+                </div>
+                <p id="pairing-url-unavailable" class="muted" {{if .Pairing.URL}}hidden{{end}}>{{.Pairing.URLUnavailable}}</p>
+              </div>
+
+              <div class="pairing-box">
+                <span id="pairing-pin-label" class="field-label">{{.T.PairingPINLabel}}</span>
+                <div class="pairing-value-row">
+                  <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.PIN}}</code>
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{.T.PairingCopyPINAria}}">
+                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>{{.T.Copy}}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="pairing-meta">
+              <span>{{.T.PairingRemainingLabel}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
+              <span>{{.T.PairingAttemptsLabel}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
+            </div>
+          </div>
+        </section>
+
         <details class="card security-details">
           <summary>
             <span class="security-summary-left">

@@ -55,10 +55,19 @@ func main() {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
+	pairingSvc, err := NewPairingService(PairingConfig{
+		Store:     store,
+		Localizer: loc,
+	})
+	if err != nil {
+		fatalError(cfg.Language, "error.lan_start", cfg.LANPort, err)
+	}
+
 	lanMgr, err := NewLANManager(store.Token, NewWindowsClipboard())
 	if err != nil {
 		fatalError(cfg.Language, "error.lan_start", cfg.LANPort, err)
 	}
+	lanMgr.SetHTTPHandler(pairingSvc.Handler())
 	if err := lanMgr.Start(ctx, cfg.LANPort); err != nil {
 		fatalError(cfg.Language, "error.lan_start", cfg.LANPort, err)
 	}
@@ -68,6 +77,7 @@ func main() {
 		Store:       store,
 		Localizer:   loc,
 		LANSwitcher: lanMgr,
+		Pairing:     pairingSvc,
 		Version:     version,
 		OnLanguageChanged: func() {
 			if tray != nil {

@@ -24,4 +24,4 @@ Runs in the user's browser on http://127.0.0.1:<uiPort> to enhance the server-re
 
 | Source | Target | Description | Technology |
 | --- | --- | --- | --- |
-| [server/web/app.js](../../../../../../server/web/app.js) | [server/webui.go](../../../../../../server/webui.go) | Calls HTTP endpoint: POST /api/token/generate | go, javascript |
+| [server/web/app.js](../../../../../../server/web/app.js) | [server/webui.go](../../../../../../server/webui.go) | Calls HTTP endpoints: POST /api/pairing/cancel, POST /api/pairing/start, POST /api/token/generate | go, javascript |
