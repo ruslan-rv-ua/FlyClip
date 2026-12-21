@@ -3,12 +3,12 @@ id: TASK-3
 title: >-
   Додати системний трей Windows, локалізацію (UK/EN) і базовий Web UI
   налаштувань
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-21T07:08:47Z'
-updated_date: '2026-12-21T09:48:52Z'
+updated_date: '2026-12-21T11:50:31Z'
 field_updated_at:
-  status: '2026-12-21T09:42:22.859Z'
+  status: '2026-12-21T11:50:31.970Z'
   labels: '2026-12-21T08:01:07.601Z'
   content: '2026-12-21T09:48:52.992Z'
 labels:
@@ -37,6 +37,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-21T09:48:52Z'
     checked: {ac: [1, 2, 3, 4, 5]}
+  - at: '2026-12-21T11:50:31Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
