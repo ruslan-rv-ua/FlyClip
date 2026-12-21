@@ -4,10 +4,10 @@ title: Створити базову структуру проєкту та Go-�
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:46Z'
-updated_date: '2026-12-21T08:01:05Z'
+updated_date: '2026-12-21T08:32:29Z'
 field_updated_at:
-  content: '2026-12-21T07:53:45.441Z'
   labels: '2026-12-21T08:01:05.906Z'
+  content: '2026-12-21T08:32:29.155Z'
 labels:
   - setup
   - server
@@ -39,6 +39,6 @@ workflow_history:
 <!-- AC:BEGIN -->
 - [ ] #1 Створено директорії server/, sandfly-plugin/ та packaging/scoop/ у C:\dev\FlyClip
 - [ ] #2 Ініціалізовано go.mod у корені проєкту, додано VERSION (0.1.0) та LICENSE (MIT)
-- [ ] #3 Додано .gitignore для .exe та локальної портабельної теки data/ (config.json, сертифікати)
+- [ ] #3 Додано .gitignore для .exe та локальної портабельної теки data/ (config.json тощо)
 - [ ] #4 go test ./... у корені проєкту завершується без помилок
 <!-- AC:END -->
