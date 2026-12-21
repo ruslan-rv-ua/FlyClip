@@ -4,11 +4,11 @@ title: Створити Lua-плагін flyclip.lua для SandFly (UK/EN)
 status: Done
 assignee: []
 created_date: '2026-12-21T07:08:47Z'
-updated_date: '2026-12-21T12:12:05Z'
+updated_date: '2026-12-21T13:59:59Z'
 field_updated_at:
   status: '2026-12-21T12:12:05.078Z'
   labels: '2026-12-21T08:01:08.438Z'
-  content: '2026-12-21T12:12:05.078Z'
+  content: '2026-12-21T13:59:59.184Z'
 labels:
   - sandfly
   - lua
@@ -28,6 +28,7 @@ decisions:
   - decision-1
   - decision-4
   - decision-5
+  - decision-7
 modified_files:
   - sandfly-plugin/flyclip.lua
   - sandfly-plugin/flyclip_test.go
