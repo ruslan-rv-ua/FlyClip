@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.T.PageTitle}}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <h1>{{.T.PageTitle}}</h1>
+      <p class="subtitle">{{.T.Subtitle}} &middot; {{.T.VersionLabel}}: <code>{{.Version}}</code></p>
+    </header>
+
+    <main>
+      <div id="status-region" class="status-region" role="status" aria-live="polite" aria-atomic="true">
+        {{- if .FlashMessage -}}
+        <p class="status-banner {{if .FlashIsError}}status-error{{else}}status-ok{{end}}">{{.FlashMessage}}</p>
+        {{- end -}}
+      </div>
+
+      <section class="card" aria-labelledby="conn-heading">
+        <h2 id="conn-heading">{{.T.StatusSection}}</h2>
+        <div class="field">
+          <span id="lan-ip-label" class="field-label">{{.T.LANIPLabel}}</span>
+          {{if .Network.PrimaryIP}}
+          <div class="field-row">
+            <code id="primary-ip" class="value-code" aria-labelledby="lan-ip-label">{{.Network.PrimaryIP}}</code>
+            <button type="button" class="btn btn-secondary" data-copy-text="{{.Network.PrimaryIP}}" data-copy-kind="ip" aria-label="{{.T.CopyIPAria}}">{{.T.Copy}}</button>
+          </div>
+          {{else}}
+          <p class="muted">{{.T.LANIPUnavailable}}</p>
+          {{end}}
+        </div>
+
+        {{if .OtherIPs}}
+        <details class="sub-details">
+          <summary>{{.T.OtherIPsSummary}}</summary>
+          <ul class="ip-list">
+            {{range .OtherIPs}}
+            <li class="ip-item">
+              <span class="ip-adapter">{{.Name}}:</span>
+              <code class="value-code">{{.IP}}</code>
+              <button type="button" class="btn btn-secondary" data-copy-text="{{.IP}}" data-copy-kind="ip" aria-label="{{.CopyAria}}">{{$.T.Copy}}</button>
+            </li>
+            {{end}}
+          </ul>
+        </details>
+        {{end}}
+      </section>
+
+      <section class="card" aria-labelledby="settings-heading">
+        <h2 id="settings-heading">{{.T.SettingsSection}}</h2>
+        <form id="settings-form" method="post" action="/settings">
+          <input type="hidden" id="csrf-token" name="csrf_token" value="{{.CSRFToken}}">
+
+          <div class="field">
+            <label for="lan-port" class="field-label">{{.T.LANPortLabel}}</label>
+            <div class="field-row">
+              <input
+                id="lan-port"
+                name="lan_port"
+                type="number"
+                min="1"
+                max="65535"
+                inputmode="numeric"
+                required
+                value="{{.Form.LANPort}}"
+                aria-describedby="lan-port-hint">
+              <button type="button" class="btn btn-secondary" data-copy-from="lan-port" data-copy-kind="port" aria-label="{{.T.CopyPortAria}}">{{.T.Copy}}</button>
+            </div>
+            <p id="lan-port-hint" class="hint">{{.T.LANPortHint}}</p>
+          </div>
+
+          <div class="field">
+            <label for="token" class="field-label">{{.T.TokenLabel}}</label>
+            <div class="field-row">
+              <input
+                id="token"
+                name="token"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                required
+                value="{{.Form.Token}}"
+                aria-describedby="token-hint token-warning-region">
+              <button type="button" class="btn btn-secondary" data-copy-from="token" data-copy-kind="token" aria-label="{{.T.CopyTokenAria}}">{{.T.Copy}}</button>
+              <button type="submit" id="regenerate-token-btn" class="btn btn-secondary" formaction="/token/preview" formnovalidate>{{.T.TokenRegenerate}}</button>
+            </div>
+            <p id="token-hint" class="hint">{{.T.TokenHint}}</p>
+            <div id="token-warning-region" class="warning-region" aria-live="polite" aria-atomic="true">
+              {{- if .ShortToken -}}
+              <p class="warning">{{.T.TokenShortWarning}}</p>
+              {{- end -}}
+            </div>
+          </div>
+
+          <div class="field checkbox-field">
+            <input
+              id="open-ui-on-start"
+              name="open_ui_on_start"
+              type="checkbox"
+              value="1"
+              {{if .Form.OpenUIOnStart}}checked{{end}}>
+            <label for="open-ui-on-start">{{.T.OpenUIOnStartLabel}}</label>
+          </div>
+
+          <div class="field">
+            <label for="language" class="field-label">{{.T.LanguageLabel}}</label>
+            <select id="language" name="language">
+              <option value="" {{if eq .Form.Language ""}}selected{{end}}>{{.T.LanguageAutoOption}}</option>
+              {{range .Languages}}
+              <option value="{{.Code}}" {{if eq $.Form.Language .Code}}selected{{end}}>{{.Name}}</option>
+              {{end}}
+            </select>
+          </div>
+
+          <div class="actions">
+            <button type="submit" id="save-btn" class="btn btn-primary">{{.T.Save}}</button>
+          </div>
+        </form>
+      </section>
+
+      <details class="card security-details">
+        <summary>{{.T.SecuritySummary}}</summary>
+        <div class="security-body">
+          <p>{{.T.SecurityP1}}</p>
+          <p>{{.T.SecurityP2}}</p>
+          <p>{{.T.SecurityP3}}</p>
+        </div>
+      </details>
+    </main>
+  </div>
+
+  <script id="i18n-data" type="application/json">{{.ClientMessagesJSON}}</script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

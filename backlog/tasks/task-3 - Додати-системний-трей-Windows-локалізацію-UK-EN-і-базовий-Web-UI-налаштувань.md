@@ -3,13 +3,14 @@ id: TASK-3
 title: >-
   Додати системний трей Windows, локалізацію (UK/EN) і базовий Web UI
   налаштувань
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-21T07:08:47Z'
-updated_date: '2026-12-21T09:42:14Z'
+updated_date: '2026-12-21T09:48:52Z'
 field_updated_at:
+  status: '2026-12-21T09:42:22.859Z'
   labels: '2026-12-21T08:01:07.601Z'
-  content: '2026-12-21T09:42:14.704Z'
+  content: '2026-12-21T09:48:52.992Z'
 labels:
   - server
   - web-ui
@@ -31,6 +32,11 @@ ordinal: 3000
 workflow_history:
   - at: '2026-12-21T07:08:47Z'
     status: To Do
+  - at: '2026-12-21T09:42:22Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-21T09:48:52Z'
+    checked: {ac: [1, 2, 3, 4, 5]}
 ---
 
 ## Description
@@ -41,11 +47,11 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 FlyClip.exe запускається в системному треї без консольного вікна (-H windowsgui); при першому запуску автоматично відкриває Web UI, а надалі стартує тихо в треї, якщо не увімкнено open_ui_on_start
-- [ ] #2 Повторний запуск FlyClip.exe не створює дублікат (Win32 named mutex), а відкриває Web UI вже запущеного екземпляра у браузері
-- [ ] #3 Панель налаштувань Web UI прив'язана виключно до 127.0.0.1 і недоступна з мережі
-- [ ] #4 Можна змінити порт, задати власний непорожній токен (пароль/код) вручну або випадково перегенерувати його кнопкою, перемкнути open_ui_on_start і мову інтерфейсу (server/locales/*.json з автовизначенням мови Windows, fallback на en і unit-тестом повноти ключів)
-- [ ] #5 HTML є повністю доступним для NVDA/JAWS/Narrator (семантичні заголовки, label, aria-live) і містить ненав'язливі підказки безпеки: м'яке попередження (aria-live="polite") лише для коротких токенів (< 8 символів) та згорнуту пам'ятку <details> про роботу в довіреній домашній мережі у v0.1
+- [x] #1 FlyClip.exe запускається в системному треї без консольного вікна (-H windowsgui); при першому запуску автоматично відкриває Web UI, а надалі стартує тихо в треї, якщо не увімкнено open_ui_on_start
+- [x] #2 Повторний запуск FlyClip.exe не створює дублікат (Win32 named mutex), а відкриває Web UI вже запущеного екземпляра у браузері
+- [x] #3 Панель налаштувань Web UI прив'язана виключно до 127.0.0.1 і недоступна з мережі
+- [x] #4 Можна змінити порт, задати власний непорожній токен (пароль/код) вручну або випадково перегенерувати його кнопкою, перемкнути open_ui_on_start і мову інтерфейсу (server/locales/*.json з автовизначенням мови Windows, fallback на en і unit-тестом повноти ключів)
+- [x] #5 HTML є повністю доступним для NVDA/JAWS/Narrator (семантичні заголовки, label, aria-live) і містить ненав'язливі підказки безпеки: м'яке попередження (aria-live="polite") лише для коротких токенів (< 8 символів) та згорнуту пам'ятку <details> про роботу в довіреній домашній мережі у v0.1
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -95,3 +101,9 @@ workflow_history:
    - Unit-тести: `i18n_test.go` (повнота ключів, динамічне виявлення, автовизначення + fallback), `netinfo_test.go`, `lan_manager_test.go` (гаряче перепідключення порту, відкат при зайнятому порту), `webui_test.go` (прив'язка `127.0.0.1`, Host/CSRF, рендер UK/EN, зміна порту/токена/`open_ui_on_start`/мови, збереження короткого токена, перегенерація токена, перевірка семантичної розмітки й `aria-live`/`<details>`), `single_instance_test.go` (Win32 mutex).
    - Перевірка: `go vet ./...`, `go test -race -v ./...`, `CGO_ENABLED=0 go build -ldflags "-s -w -H windowsgui" -o FlyClip.exe ./server` (із видаленням тимчасового `.exe`), оновлення AC #1–#5 у `TASK-3`.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Реалізовано на гілці feature/task-3-tray-i18n-webui на чистому Go stdlib (CGO_ENABLED=0, 0 зовнішніх залежностей): server/locales/{en,uk}.json + server/i18n.go + server/i18n_windows.go (//go:embed locales/*.json, динамічне виявлення мов, автовизначення мови Windows через GetUserPreferredUILanguages/GetUserDefaultLocaleName із fallback на en, language: "" як Авто, unit-тест повноти ключів), server/netinfo.go (основний LAN IPv4 + список додаткових адаптерів у <details>), server/lan_manager.go (атомарний hot-rebind lan_port із відкатом при зайнятому порту), server/webui.go + server/web/{index.html,style.css,app.js} (суворо 127.0.0.1, Host + CSRF захист, семантичний HTML для NVDA/JAWS/Narrator, fetch + PRG fallback, відкритий токен type="text", перегенерація без автозбереження, м'яке попередження aria-live="polite" для < 8 символів і згорнутий <details> безпеки), server/single_instance_windows.go (CreateMutexW Local\FlyClip_SingleInstance, ShellExecuteW, MessageBoxW для критичних помилок у -H windowsgui) та server/tray_windows.go + server/tray_icon.go (Shell_NotifyIconW NOTIFYICON_VERSION_4, лівий клік/Enter відкриває Web UI, правий клік/AppsKey відкриває динамічно локалізоване меню, TaskbarCreated). Пройдено go vet ./..., go test -race -v ./... та CGO_ENABLED=0 go build -ldflags "-s -w -H windowsgui" ./server.
+<!-- SECTION:NOTES:END -->
