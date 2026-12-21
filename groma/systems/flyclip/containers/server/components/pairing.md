@@ -8,4 +8,6 @@ groma:
   code:
     - scanner: go
       file: server/pairing.go
+    - scanner: go
+      file: server/qr_svg.go
 ---
