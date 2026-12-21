@@ -1,0 +1,46 @@
+{
+  "scanners": [
+    {
+      "id": "go",
+      "source": "@groma/scanner-go@0.2.5",
+      "include": [
+        "**/*.go",
+        "**/go.mod"
+      ],
+      "exclude": [
+        "vendor/"
+      ]
+    },
+    {
+      "id": "javascript",
+      "source": "@groma/scanner-javascript@0.2.6",
+      "include": [
+        "**/*.js",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.jsx",
+        "**/package.json",
+        "**/*.html",
+        "**/project.json",
+        "**/nx.json"
+      ],
+      "exclude": [
+        "*.min.js",
+        "*.min.mjs",
+        "*.min.cjs",
+        "*.min.jsx",
+        "node_modules/",
+        "dist/",
+        "build/",
+        "coverage/"
+      ]
+    }
+  ],
+  "workSources": [
+    {
+      "id": "backlog",
+      "version": "2.0.3"
+    }
+  ],
+  "webHost": "127.0.0.1"
+}
