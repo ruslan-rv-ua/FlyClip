@@ -1,2 +1,27 @@
 # Local AI agent plugins and customizations
 .agents/
+
+# Go binaries, tests, and build outputs
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+dist/
+build/
+
+# Portable data and secrets (including config.json with auth token)
+data/
+
+# Personalized local copies of the SandFly Lua plugin
+*[Ff]ly[Cc]lip*.lua
+!sandfly-plugin/flyclip.lua
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
