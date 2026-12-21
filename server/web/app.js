@@ -12,6 +12,8 @@
   const csrfInput = document.getElementById("csrf-token");
   const saveBtn = document.getElementById("save-btn");
 
+  const copiedTimers = new WeakMap();
+
   let lastShortWarningVisible = Boolean(
     tokenWarningRegion && tokenWarningRegion.children.length > 0
   );
@@ -26,6 +28,20 @@
     requestAnimationFrame(function () {
       statusRegion.appendChild(p);
     });
+  }
+
+  function flashCopiedButton(btn) {
+    if (!btn) return;
+    const prevTimer = copiedTimers.get(btn);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+    }
+    btn.classList.add("is-copied");
+    const timer = setTimeout(function () {
+      btn.classList.remove("is-copied");
+      copiedTimers.delete(btn);
+    }, 1600);
+    copiedTimers.set(btn, timer);
   }
 
   function updateShortTokenWarning() {
@@ -47,7 +63,7 @@
     }
   }
 
-  async function copyText(text, kind) {
+  async function copyText(text, kind, btn) {
     if (!text) return;
     let ok = false;
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -79,6 +95,8 @@
       return;
     }
 
+    flashCopiedButton(btn);
+
     if (kind === "ip") {
       announceStatus(msg.copiedIP || "Copied", false);
     } else if (kind === "port") {
@@ -94,14 +112,14 @@
     const kind = btn.getAttribute("data-copy-kind") || "";
     const direct = btn.getAttribute("data-copy-text");
     if (direct !== null) {
-      copyText(direct, kind);
+      copyText(direct, kind, btn);
       return;
     }
     const sourceId = btn.getAttribute("data-copy-from");
     if (sourceId) {
       const el = document.getElementById(sourceId);
       if (el) {
-        copyText((el.value || el.textContent || "").trim(), kind);
+        copyText((el.value || el.textContent || "").trim(), kind, btn);
       }
     }
   });
