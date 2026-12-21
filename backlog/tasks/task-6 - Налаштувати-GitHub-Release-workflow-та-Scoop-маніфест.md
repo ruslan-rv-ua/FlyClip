@@ -4,9 +4,9 @@ title: Налаштувати GitHub Release workflow та Scoop-маніфес�
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:53:48Z'
-updated_date: '2026-12-21T17:52:13Z'
+updated_date: '2026-12-21T18:28:18Z'
 field_updated_at:
-  content: '2026-12-21T17:52:13.855Z'
+  content: '2026-12-21T18:28:18.155Z'
 labels:
   - release
   - scoop
@@ -45,4 +45,5 @@ workflow_history:
 - [ ] #2 Створено packaging/scoop/flyclip.json із фрагментом #/FlyClip.exe, bin, shortcuts, persist: "data", checkver: "github" та autoupdate через $url.sha256
 - [ ] #3 Перевірено тестовий pre-release (v0.1.0-rc.1): у Release є всі 3 артефакти, сайдкар .sha256 має коректний формат і хеш, а релізний flyclip.lua не містить жодних персональних IP чи токенів
 - [ ] #4 Локальна перевірка scoop info та scoop install .\packaging\scoop\flyclip.json проходить без помилок, а data\ коректно монтується через Scoop persist
+- [ ] #5 Створено CHANGELOG.md у форматі Keep a Changelog 1.1.0 (з посиланням на Semantic Versioning): розділ [Unreleased] і розділ [0.1.0] з датою релізу та одним пунктом «Initial release», внизу — посилання порівняння версій на GitHub; лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 <!-- AC:END -->
