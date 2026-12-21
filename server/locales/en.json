@@ -115,6 +115,7 @@
   "plugin.manifest_token_summary": "Shared password or token configured in FlyClip on Windows.",
   "plugin.manifest_cmd_send_title": "Send to PC",
   "plugin.manifest_cmd_get_title": "Get from PC",
+  "plugin.manifest_cmd_paste_title": "Paste from PC",
   "pairing.page_title": "Download FlyClip for SandFly",
   "pairing.heading": "Download FlyClip plugin",
   "pairing.intro": "Enter the 4-digit code shown in FlyClip settings on your PC to download your preconfigured flyclip.lua file once.",

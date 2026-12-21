@@ -38,6 +38,7 @@ var manifestI18nMarkers = []manifestI18nMarker{
 	{marker: "-- flyclip:i18n-setting-token-summary", i18nKey: "plugin.manifest_token_summary"},
 	{marker: "-- flyclip:i18n-cmd-send-title", i18nKey: "plugin.manifest_cmd_send_title"},
 	{marker: "-- flyclip:i18n-cmd-get-title", i18nKey: "plugin.manifest_cmd_get_title"},
+	{marker: "-- flyclip:i18n-cmd-paste-title", i18nKey: "plugin.manifest_cmd_paste_title"},
 }
 
 // PersonalizePlugin renders a personalized copy of the embedded sandfly-plugin/flyclip.lua

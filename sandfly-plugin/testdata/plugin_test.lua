@@ -236,9 +236,14 @@ do
   assert_eq(m.onDemand, true, 'manifest.onDemand')
   assert_eq(m.minApiVersion, 7, 'manifest.minApiVersion')
   assert_eq(m.testedApiVersion, 10, 'manifest.testedApiVersion')
-  assert_eq(#m.permissions, 3, 'manifest.permissions count')
+  assert_eq(#m.permissions, 5, 'manifest.permissions count')
+  local perms = {}
+  for _, p in ipairs(m.permissions) do perms[p] = true end
+  for _, want in ipairs({ 'clipboard', 'speech', 'java', 'screen', 'actions' }) do
+    assert_true(perms[want], 'manifest.permissions missing ' .. want)
+  end
   assert_eq(#m.settings, 3, 'manifest.settings count')
-  assert_eq(#m.commands, 2, 'manifest.commands count')
+  assert_eq(#m.commands, 3, 'manifest.commands count')
   assert_eq(m.settings[1].default, '', 'clean default host must be empty')
   assert_eq(m.settings[2].default, 8765, 'clean default port')
   assert_eq(m.settings[3].default, '', 'clean default token must be empty')
@@ -246,6 +251,9 @@ do
   assert_eq(m.commands[1].overKeyboard, true, 'command 1 overKeyboard')
   assert_eq(m.commands[2].id, 'get_from_pc', 'command 2 id')
   assert_eq(m.commands[2].overKeyboard, true, 'command 2 overKeyboard')
+  assert_eq(m.commands[3].id, 'paste_from_pc', 'command 3 id')
+  assert_eq(m.commands[3].title, 'Paste from PC', 'command 3 title')
+  assert_eq(m.commands[3].overKeyboard, true, 'command 3 overKeyboard')
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -278,6 +286,9 @@ local function create_harness(opts)
     overlay_updated = 0,
     overlay_removed = 0,
     active_overlay = nil,
+    input_focused_calls = 0,
+    perform_calls = {},
+    sleeps_at_clipboard_set = nil,
   }
 
   local main_queue = {}
@@ -358,6 +369,37 @@ local function create_harness(opts)
         end
         state.clipboard = text
         state.clipboard_set_calls[#state.clipboard_set_calls + 1] = text
+        state.sleeps_at_clipboard_set = #state.sleeps
+      end,
+    },
+    screen = {
+      -- opts.focused_field: nil (no input focus) or { editable = bool, perform_error = msg, perform_result = v }.
+      inputFocused = function()
+        state.input_focused_calls = state.input_focused_calls + 1
+        if opts.input_focused_error then
+          error(opts.input_focused_error)
+        end
+        local spec = opts.focused_field
+        if spec == nil then
+          return nil
+        end
+        local item = { editable = spec.editable, focused = true }
+        function item:perform(action, args)
+          state.perform_calls[#state.perform_calls + 1] = {
+            action = action,
+            args = args,
+            clipboard = state.clipboard,
+            sleeps_before = #state.sleeps,
+          }
+          if spec.perform_error then
+            error(spec.perform_error)
+          end
+          if spec.perform_result ~= nil then
+            return spec.perform_result
+          end
+          return true
+        end
+        return item
       end,
     },
     onCommand = function(id, fn)
@@ -998,6 +1040,209 @@ do
   assert_true(get_joined:find('completed ok received_bytes=' .. tostring(#secret_pc_clip), 1, true) ~= nil, 'logs received byte size')
   assert_true(get_joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in get_from_pc logs')
   assert_true(get_joined:find(secret_pc_clip, 1, true) == nil, 'PRIVACY: received clipboard text must never appear in get_from_pc logs')
+end
+
+---------------------------------------------------------------------------------------------------
+-- 12. paste_from_pc: fetch PC clipboard, set phone clipboard, paste once into the input-focused field
+
+local function pc_text_response(text)
+  return { json.encode({ ok = true, text = text }) .. '\n' }
+end
+
+do
+  -- Success (UK and EN): text on the phone clipboard, exactly one perform('paste'), no sf.sleep after set.
+  local pc_text = 'Текст із ПК для вставки 🚀\nрядок 2'
+  for _, c in ipairs({ { locale = 'uk-UA', want = 'Вставлено з ПК' }, { locale = 'en-US', want = 'Pasted from PC' } }) do
+    local st = create_harness({
+      locale = c.locale,
+      clipboard = 'old phone text',
+      response_chunks = pc_text_response(pc_text),
+      focused_field = { editable = true },
+    })
+    st.commands.paste_from_pc()
+    assert_eq(st.messages[1], c.want, 'paste success message ' .. c.locale)
+    assert_eq(#st.messages, 1, 'paste success speaks once ' .. c.locale)
+    assert_eq(st.clipboard, pc_text, 'paste success: PC text on phone clipboard ' .. c.locale)
+    assert_eq(#st.clipboard_set_calls, 1, 'paste success: clipboard.set once ' .. c.locale)
+    assert_eq(st.input_focused_calls, 1, 'paste success: inputFocused once ' .. c.locale)
+    assert_eq(#st.perform_calls, 1, 'paste success: perform called exactly once ' .. c.locale)
+    assert_eq(st.perform_calls[1].action, 'paste', 'paste success: perform action ' .. c.locale)
+    assert_true(st.perform_calls[1].args == nil, 'paste success: perform without args ' .. c.locale)
+    assert_eq(st.perform_calls[1].clipboard, pc_text, 'paste success: clipboard set before paste ' .. c.locale)
+    assert_eq(st.perform_calls[1].sleeps_before, st.sleeps_at_clipboard_set,
+      'paste success: no sf.sleep between clipboard.set and paste ' .. c.locale)
+    assert_eq(#st.sleeps, st.sleeps_at_clipboard_set, 'paste success: no sf.sleep after clipboard.set ' .. c.locale)
+    assert_eq(st.closed_sockets, 1, 'paste success: socket closed ' .. c.locale)
+    assert_eq(st.nf_released, 1, 'paste success: lease released ' .. c.locale)
+    local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
+    assert_eq(decoded.op, 'get', 'paste_from_pc sends op=get ' .. c.locale)
+  end
+end
+
+do
+  -- No input-focused element, a non-editable one, or a non-permission inputFocused error: text kept, no paste.
+  local cases = {
+    { name = 'no field', opts = {} },
+    { name = 'not editable', opts = { focused_field = { editable = false } } },
+    { name = 'editable missing', opts = { focused_field = {} } },
+    { name = 'SandFly own screen', opts = { input_focused_error = "Scripts can't use screen on SandFly's own screens" } },
+  }
+  for _, c in ipairs(cases) do
+    for _, l in ipairs({ { locale = 'uk', want = 'Отримано з ПК, поля введення немає' },
+                         { locale = 'en', want = 'Received from PC, no text field' } }) do
+      local o = { locale = l.locale, clipboard = 'old', response_chunks = pc_text_response('from pc') }
+      for k, v in pairs(c.opts) do o[k] = v end
+      local st = create_harness(o)
+      st.commands.paste_from_pc()
+      local label = c.name .. ' ' .. l.locale
+      assert_eq(st.messages[1], l.want, 'no field message: ' .. label)
+      assert_eq(st.clipboard, 'from pc', 'no field: text on phone clipboard: ' .. label)
+      assert_eq(#st.perform_calls, 0, 'no field: perform must not be called: ' .. label)
+    end
+  end
+end
+
+do
+  -- screen or actions permission switched off: text kept, named permission spoken.
+  local cases = {
+    {
+      name = 'screen',
+      opts = { input_focused_error = 'This script needs the screen permission. Allow it in the script settings.' },
+      uk = 'Плагіну FlyClip потрібен дозвіл screen',
+      en = 'FlyClip requires the screen permission',
+      performs = 0,
+    },
+    {
+      name = 'actions',
+      opts = { focused_field = { editable = true, perform_error = 'This script needs the actions permission. Allow it in the script settings.' } },
+      uk = 'Плагіну FlyClip потрібен дозвіл actions',
+      en = 'FlyClip requires the actions permission',
+      performs = 1,
+    },
+  }
+  for _, c in ipairs(cases) do
+    for _, l in ipairs({ { locale = 'uk', want = c.uk }, { locale = 'en', want = c.en } }) do
+      local o = { locale = l.locale, clipboard = 'old', response_chunks = pc_text_response('from pc') }
+      for k, v in pairs(c.opts) do o[k] = v end
+      local st = create_harness(o)
+      st.commands.paste_from_pc()
+      local label = c.name .. ' ' .. l.locale
+      assert_eq(st.messages[1], l.want, 'permission message: ' .. label)
+      assert_eq(st.clipboard, 'from pc', 'permission: text on phone clipboard: ' .. label)
+      assert_eq(#st.perform_calls, c.performs, 'permission: perform call count: ' .. label)
+    end
+  end
+end
+
+do
+  -- Paste fails (non-permission error, or perform returns false): text kept, one attempt only.
+  local cases = {
+    { name = 'perform error', field = { editable = true, perform_error = 'java.lang.IllegalStateException: read-only' } },
+    { name = 'perform false', field = { editable = true, perform_result = false } },
+  }
+  for _, c in ipairs(cases) do
+    for _, l in ipairs({ { locale = 'uk', want = 'Отримано з ПК, але вставити не вдалося' },
+                         { locale = 'en', want = 'Received from PC, but could not paste' } }) do
+      local st = create_harness({
+        locale = l.locale,
+        clipboard = 'old',
+        response_chunks = pc_text_response('from pc'),
+        focused_field = c.field,
+      })
+      st.commands.paste_from_pc()
+      local label = c.name .. ' ' .. l.locale
+      assert_eq(st.messages[1], l.want, 'paste failed message: ' .. label)
+      assert_eq(st.clipboard, 'from pc', 'paste failed: text on phone clipboard: ' .. label)
+      assert_eq(#st.perform_calls, 1, 'paste failed: exactly one attempt: ' .. label)
+      assert_eq(#st.sleeps, st.sleeps_at_clipboard_set, 'paste failed: no sf.sleep or retry: ' .. label)
+    end
+  end
+end
+
+do
+  -- Same messages as get_from_pc for empty PC clipboard, token, network and server errors; no paste attempted.
+  local cases = {
+    { opts = { response_chunks = { '{"ok":true,"text":""}\n' } }, uk = 'Буфер ПК порожній', en = 'PC clipboard is empty' },
+    { opts = { response_chunks = { '{"ok":false,"error":"unauthorized"}\n' } }, uk = 'Невірний токен доступу', en = 'Invalid access token' },
+    { opts = { response_chunks = { '{"ok":false,"error":"clipboard_error"}\n' } }, uk = 'Помилка буфера обміну на ПК', en = 'PC clipboard error' },
+    { opts = { response_chunks = { 'not-json\n' } }, uk = 'Некоректна відповідь сервера ПК', en = 'Invalid response from PC' },
+    { opts = { finish_connect_error = 'java.net.ConnectException: Connection refused' }, uk = 'Не вдалося підключитися до ПК', en = 'Could not connect to PC' },
+    { opts = { connect_hang = true }, uk = 'Час очікування підключення до ПК вичерпано', en = 'Connection to PC timed out' },
+    { opts = { host = '   ' }, uk = 'Вкажіть IP ПК і токен у налаштуваннях FlyClip', en = 'Set PC IP and token in FlyClip settings' },
+    { opts = { no_java = true }, uk = 'Плагіну FlyClip потрібен дозвіл java', en = 'FlyClip requires the java permission' },
+    { opts = { clipboard_set_error = 'This script needs the clipboard permission', response_chunks = pc_text_response('from pc') }, uk = 'Плагіну FlyClip потрібен дозвіл clipboard', en = 'FlyClip requires the clipboard permission' },
+  }
+  for idx, c in ipairs(cases) do
+    for _, l in ipairs({ { locale = 'uk', want = c.uk }, { locale = 'en', want = c.en } }) do
+      local function run(cmd)
+        local o = { locale = l.locale, clipboard = 'keep-me', focused_field = { editable = true } }
+        for k, v in pairs(c.opts) do o[k] = v end
+        local st = create_harness(o)
+        st.commands[cmd]()
+        return st
+      end
+      local label = '#' .. idx .. ' ' .. l.locale
+      local get_st = run('get_from_pc')
+      local paste_st = run('paste_from_pc')
+      assert_eq(get_st.messages[1], l.want, 'get_from_pc error message ' .. label)
+      assert_eq(paste_st.messages[1], get_st.messages[1], 'paste_from_pc error matches get_from_pc ' .. label)
+      assert_eq(#paste_st.messages, 1, 'paste_from_pc error speaks once ' .. label)
+      assert_eq(paste_st.clipboard, 'keep-me', 'paste_from_pc error: phone clipboard untouched ' .. label)
+      assert_eq(paste_st.input_focused_calls, 0, 'paste_from_pc error: no field lookup ' .. label)
+      assert_eq(#paste_st.perform_calls, 0, 'paste_from_pc error: no paste ' .. label)
+    end
+  end
+end
+
+do
+  -- Re-entrancy: a second gesture while paste_from_pc is in flight is refused with "busy".
+  for _, l in ipairs({ { locale = 'uk', busy = 'Обмін уже виконується', done = 'Вставлено з ПК' },
+                       { locale = 'en', busy = 'Sync already in progress', done = 'Pasted from PC' } }) do
+    local triggered = false
+    local st
+    st = create_harness({
+      locale = l.locale,
+      response_chunks = pc_text_response('from pc'),
+      focused_field = { editable = true },
+      on_sleep = function()
+        if not triggered then
+          triggered = true
+          st.commands.paste_from_pc()
+        end
+      end,
+    })
+    st.commands.paste_from_pc()
+    assert_eq(st.messages[1], l.busy, 'paste re-entrancy busy ' .. l.locale)
+    assert_eq(st.messages[2], l.done, 'paste original completes ' .. l.locale)
+    assert_eq(st.opened_sockets, 1, 'paste re-entrancy: one socket ' .. l.locale)
+    assert_eq(#st.perform_calls, 1, 'paste re-entrancy: one paste ' .. l.locale)
+  end
+end
+
+do
+  -- Verbose logs for paste_from_pc carry byte sizes only, never the token or the text.
+  local secret_token = 'SECRET-PASTE-TOKEN-1122'
+  local secret_text = 'SECRET-PASTE-TEXT-3344'
+  local st = create_harness({
+    verbose_log = true,
+    token = secret_token,
+    response_chunks = pc_text_response(secret_text),
+    focused_field = { editable = true },
+  })
+  st.commands.paste_from_pc()
+  assert_eq(st.messages[1], 'Pasted from PC', 'verbose paste_from_pc succeeds')
+  local joined = table.concat(st.info_logs, '\n') .. '\n' .. table.concat(st.logs, '\n')
+  assert_true(joined:find('paste_from_pc: started target=', 1, true) ~= nil, 'paste logs start')
+  assert_true(joined:find('paste_from_pc: completed ok pasted_bytes=' .. tostring(#secret_text), 1, true) ~= nil, 'paste logs size')
+  assert_true(joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in paste_from_pc logs')
+  assert_true(joined:find(secret_text, 1, true) == nil, 'PRIVACY: text must never appear in paste_from_pc logs')
+
+  local st_quiet = create_harness({
+    response_chunks = pc_text_response(secret_text),
+    focused_field = { editable = false },
+  })
+  st_quiet.commands.paste_from_pc()
+  assert_eq(#st_quiet.info_logs, 0, 'verbose=false paste_from_pc must not emit info logs')
 end
 
 print('OK: all flyclip.lua behavioral tests passed')

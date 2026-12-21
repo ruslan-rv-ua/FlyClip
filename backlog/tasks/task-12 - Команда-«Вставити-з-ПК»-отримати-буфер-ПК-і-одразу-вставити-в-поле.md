@@ -1,13 +1,16 @@
 ---
 id: TASK-12
 title: 'Команда «Вставити з ПК»: отримати буфер ПК і одразу вставити в поле'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-21T07:08:49Z'
-updated_date: '2026-12-21T20:02:59Z'
+updated_date: '2026-12-21T20:05:44Z'
 field_updated_at:
   labels: '2026-12-21T18:43:32.649Z'
   content: '2026-12-21T20:02:59.095Z'
+  status: '2026-12-21T20:05:44.150Z'
+  assignee: '2026-12-21T20:05:44.150Z'
 labels:
   - sandfly
   - feature
@@ -27,6 +30,9 @@ ordinal: 5750
 workflow_history:
   - at: '2026-12-21T18:42:39Z'
     status: To Do
+  - at: '2026-12-21T20:05:44Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

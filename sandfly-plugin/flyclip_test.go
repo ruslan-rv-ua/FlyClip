@@ -100,7 +100,7 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 		"minApiVersion = 7",
 		"testedApiVersion = 10",
 		"onDemand = true",
-		"permissions = { 'clipboard', 'speech', 'java' }",
+		"permissions = { 'clipboard', 'speech', 'java', 'screen', 'actions' }",
 		"key = 'host'",
 		"key = 'port'",
 		"key = 'token'",
@@ -109,6 +109,7 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 		"default = '', -- flyclip:default-token",
 		"id = 'send_to_pc'",
 		"id = 'get_from_pc'",
+		"id = 'paste_from_pc'",
 		"overKeyboard = true",
 	}
 	for _, want := range requiredSnippets {
@@ -136,6 +137,7 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 		"-- flyclip:i18n-setting-token-summary",
 		"-- flyclip:i18n-cmd-send-title",
 		"-- flyclip:i18n-cmd-get-title",
+		"-- flyclip:i18n-cmd-paste-title",
 	}
 	for _, marker := range markers {
 		if got := strings.Count(manifest, marker); got != 1 {

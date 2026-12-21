@@ -56,6 +56,7 @@ func TestPersonalizePluginUkrainianAndEnglish(t *testing.T) {
 		"title = 'IP-адреса ПК',",
 		"title = 'Надіслати на ПК',",
 		"title = 'Отримати з ПК',",
+		"title = 'Вставити з ПК',",
 	}
 	for _, s := range wantUK {
 		if !strings.Contains(ukScript, s) {
@@ -81,6 +82,7 @@ func TestPersonalizePluginUkrainianAndEnglish(t *testing.T) {
 		"title = 'PC IP address',",
 		"title = 'Send to PC',",
 		"title = 'Get from PC',",
+		"title = 'Paste from PC',",
 	}
 	for _, s := range wantEN {
 		if !strings.Contains(enScript, s) {

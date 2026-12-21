@@ -14,7 +14,8 @@ local manifest = {
   testedApiVersion = 10,
   onDemand = true,
   -- clipboard: sf.clipboard.get/set. speech: sf.message. java: non-blocking LAN TCP socket.
-  permissions = { 'clipboard', 'speech', 'java' },
+  -- screen: sf.screen.inputFocused (find the field to paste into). actions: perform('paste') on it.
+  permissions = { 'clipboard', 'speech', 'java', 'screen', 'actions' },
   settings = {
     {
       key = 'host',
@@ -47,6 +48,11 @@ local manifest = {
     {
       id = 'get_from_pc',
       title = 'Get from PC', -- flyclip:i18n-cmd-get-title
+      overKeyboard = true,
+    },
+    {
+      id = 'paste_from_pc',
+      title = 'Paste from PC', -- flyclip:i18n-cmd-paste-title
       overKeyboard = true,
     },
   },
@@ -83,6 +89,11 @@ local TRANSLATIONS = {
     unreachable = 'Could not connect to PC',
     pc_clipboard_error = 'PC clipboard error',
     bad_response = 'Invalid response from PC',
+    pasted = 'Pasted from PC',
+    received_no_field = 'Received from PC, no text field',
+    received_paste_failed = 'Received from PC, but could not paste',
+    screen_permission = 'FlyClip requires the screen permission',
+    actions_permission = 'FlyClip requires the actions permission',
   },
   uk = {
     sent = 'Надіслано на ПК',
@@ -101,6 +112,11 @@ local TRANSLATIONS = {
     unreachable = 'Не вдалося підключитися до ПК',
     pc_clipboard_error = 'Помилка буфера обміну на ПК',
     bad_response = 'Некоректна відповідь сервера ПК',
+    pasted = 'Вставлено з ПК',
+    received_no_field = 'Отримано з ПК, поля введення немає',
+    received_paste_failed = 'Отримано з ПК, але вставити не вдалося',
+    screen_permission = 'Плагіну FlyClip потрібен дозвіл screen',
+    actions_permission = 'Плагіну FlyClip потрібен дозвіл actions',
   },
 }
 
@@ -869,48 +885,44 @@ local function handle_send_to_pc()
   end
 end
 
-local function handle_get_from_pc()
+-- Shared by get_from_pc and paste_from_pc: fetch the PC clipboard and put it on the phone clipboard.
+-- Returns the text, or nil and a TRANSLATIONS key. `tag` is the command id used in log lines.
+local function fetch_pc_clipboard_to_phone(tag)
   local cfg, cfg_err = read_connection_config()
   if not cfg then
-    log_verbose('get_from_pc: configuration incomplete (' .. tostring(cfg_err) .. ')')
-    announce(cfg_err)
-    return
+    log_verbose(tag .. ': configuration incomplete (' .. tostring(cfg_err) .. ')')
+    return nil, cfg_err
   end
 
-  log_verbose('get_from_pc: started target=' .. cfg.host .. ':' .. tostring(cfg.port))
+  log_verbose(tag .. ': started target=' .. cfg.host .. ':' .. tostring(cfg.port))
   local frame, frame_err = encode_frame({
     op = 'get',
     token = cfg.token,
   })
   if not frame then
-    announce(frame_err)
-    return
+    return nil, frame_err
   end
 
   local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
   if not raw_resp then
-    log_verbose('get_from_pc: network exchange failed (' .. tostring(net_err) .. ')')
-    announce(net_err)
-    return
+    log_verbose(tag .. ': network exchange failed (' .. tostring(net_err) .. ')')
+    return nil, net_err
   end
 
   local resp, dec_err = decode_frame(raw_resp)
   if not resp then
     log_warn('Malformed JSON response on get')
-    announce(dec_err)
-    return
+    return nil, dec_err
   end
 
   if resp.ok ~= true then
     log_warn('Server rejected get:', tostring(resp.error))
-    announce(map_server_error(resp.error))
-    return
+    return nil, map_server_error(resp.error)
   end
 
   if type(resp.text) ~= 'string' or resp.text == '' then
-    log_verbose('get_from_pc: PC clipboard empty')
-    announce('pc_clipboard_empty')
-    return
+    log_verbose(tag .. ': PC clipboard empty')
+    return nil, 'pc_clipboard_empty'
   end
 
   local set_ok, set_err = pcall(sf.clipboard.set, resp.text)
@@ -918,15 +930,78 @@ local function handle_get_from_pc()
     log_warn('Clipboard write failed:', tostring(set_err))
     local err_str = tostring(set_err):lower()
     if err_str:find('permission', 1, true) then
-      announce('clipboard_permission')
+      return nil, 'clipboard_permission'
+    end
+    return nil, 'clipboard_write_error'
+  end
+
+  return resp.text, nil
+end
+
+local function handle_get_from_pc()
+  local text, err_key = fetch_pc_clipboard_to_phone('get_from_pc')
+  if not text then
+    announce(err_key)
+    return
+  end
+
+  log_verbose('get_from_pc: completed ok received_bytes=' .. tostring(#text))
+  announce('received')
+end
+
+local function is_permission_error(err)
+  return tostring(err):lower():find('permission', 1, true) ~= nil
+end
+
+-- Pastes into the input-focused element once, right after sf.clipboard.set (which is synchronous),
+-- with no sf.sleep and no retries. The text stays on the phone clipboard whatever happens here.
+local function handle_paste_from_pc()
+  local text, err_key = fetch_pc_clipboard_to_phone('paste_from_pc')
+  if not text then
+    announce(err_key)
+    return
+  end
+
+  local find_ok, field = pcall(function()
+    return sf.screen.inputFocused()
+  end)
+  if not find_ok then
+    log_warn('Input focus lookup failed:', tostring(field))
+    if is_permission_error(field) then
+      announce('screen_permission')
     else
-      announce('clipboard_write_error')
+      -- For example, SandFly's own screens refuse scripts the screen permission.
+      announce('received_no_field')
     end
     return
   end
 
-  log_verbose('get_from_pc: completed ok received_bytes=' .. tostring(#resp.text))
-  announce('received')
+  if field == nil or field.editable ~= true then
+    log_verbose('paste_from_pc: no editable input field (received_bytes=' .. tostring(#text) .. ')')
+    announce('received_no_field')
+    return
+  end
+
+  local paste_ok, pasted = pcall(function()
+    return field:perform('paste')
+  end)
+  if not paste_ok then
+    log_warn('Paste action failed:', tostring(pasted))
+    if is_permission_error(pasted) then
+      announce('actions_permission')
+    else
+      announce('received_paste_failed')
+    end
+    return
+  end
+  if pasted == false then
+    log_verbose('paste_from_pc: paste action refused (received_bytes=' .. tostring(#text) .. ')')
+    announce('received_paste_failed')
+    return
+  end
+
+  log_verbose('paste_from_pc: completed ok pasted_bytes=' .. tostring(#text))
+  announce('pasted')
 end
 
 local in_flight = false
@@ -951,4 +1026,8 @@ end)
 
 sf.onCommand('get_from_pc', function()
   run_exclusive(handle_get_from_pc)
+end)
+
+sf.onCommand('paste_from_pc', function()
+  run_exclusive(handle_paste_from_pc)
 end)

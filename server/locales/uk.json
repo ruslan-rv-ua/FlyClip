@@ -115,6 +115,7 @@
   "plugin.manifest_token_summary": "Спільний пароль або токен, налаштований у FlyClip на Windows.",
   "plugin.manifest_cmd_send_title": "Надіслати на ПК",
   "plugin.manifest_cmd_get_title": "Отримати з ПК",
+  "plugin.manifest_cmd_paste_title": "Вставити з ПК",
   "pairing.page_title": "Завантаження FlyClip для SandFly",
   "pairing.heading": "Завантажити плагін FlyClip",
   "pairing.intro": "Введіть 4-значний код, показаний у налаштуваннях FlyClip на ПК, щоб одноразово завантажити готовий файл flyclip.lua.",

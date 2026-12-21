@@ -9,7 +9,7 @@ Portable plain-text clipboard synchronization between Windows and Android over y
 ![Windows 10 and 11, 64-bit](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-blue)
 ![SandFly Lua 5.4](https://img.shields.io/badge/Android-SandFly%20Lua%205.4-blue)
 
-On Windows, FlyClip runs as a single portable executable in the system tray with an accessible localhost-only settings page. On Android, it runs as an on-demand Lua 5.4 plugin (`flyclip.lua`) inside the [SandFly](https://github.com/aaron-gh/SandFly) screen reader: zero background service, zero battery drain while idle, and two commands you can bind to any gesture or keyboard shortcut.
+On Windows, FlyClip runs as a single portable executable in the system tray with an accessible localhost-only settings page. On Android, it runs as an on-demand Lua 5.4 plugin (`flyclip.lua`) inside the [SandFly](https://github.com/aaron-gh/SandFly) screen reader: zero background service, zero battery drain while idle, and three commands you can bind to any gesture or keyboard shortcut.
 
 ## Contents
 
@@ -24,7 +24,7 @@ On Windows, FlyClip runs as a single portable executable in the system tray with
 
 ## Features
 
-- **No separate Android APK and 0% idle battery.** `flyclip.lua` uses `onDemand = true` in SandFly: it loads only when you invoke **Send to PC** or **Get from PC**, finishes the exchange over a non-blocking TCP socket, and unloads ~2 seconds later. On Android 10–16 it reads the live clipboard from any app without requiring Shizuku.
+- **No separate Android APK and 0% idle battery.** `flyclip.lua` uses `onDemand = true` in SandFly: it loads only when you invoke **Send to PC**, **Get from PC**, or **Paste from PC**, finishes the exchange over a non-blocking TCP socket, and unloads ~2 seconds later. On Android 10–16 it reads the live clipboard from any app without requiring Shizuku. **Paste from PC** does in one call what would otherwise take two steps: it gets the PC clipboard, puts the text on the phone clipboard, and pastes it into the text field that has the cursor. If no editable field is focused or the paste fails, the text still stays on the phone clipboard and FlyClip says so.
 - **Full UTF-8 plain-text fidelity.** Syncs Latin, Cyrillic, multi-codepoint emoji, special characters, and multiline text (`LF` and `CRLF`) up to 1 MiB. Empty clipboards never overwrite existing text on the other device.
 - **Cable-free first pairing by 4-digit code.** Open a temporary 5-minute single-use Wi-Fi download window from the PC settings page, enter the 4-digit PIN in your phone's browser, and receive a ready-to-import `flyclip.lua` with your PC's LAN IP, port, and access token pre-filled — no USB cable and no pasting tokens through cloud messengers.
 - **Accessibility and keyboard first.** The Windows settings panel (`http://127.0.0.1:<uiPort>`) uses clean semantic HTML, explicit form labels, live status regions, and keyboard-friendly controls for NVDA, JAWS, and Windows Narrator. Launching `FlyClip.exe` a second time (for example from the Start Menu) opens the running instance's settings page in your browser instead of starting a duplicate process.
@@ -84,8 +84,8 @@ Make sure your Windows PC and Android phone are connected to the same home Wi-Fi
 1. Open **FlyClip Settings** on Windows (right-click the tray icon → **Open settings**, or run `FlyClip.exe` again).
 2. In the **SandFly plugin (`flyclip.lua`)** section, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Transfer plugin to phone over Wi-Fi**. A window opens over the page with the phone address, the 4-digit code, a QR code, and the time left. To stop the transfer early, press **Cancel Wi-Fi transfer** in it or the Escape key.
 3. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. Faster: scan the QR code with your phone's camera — it opens the same page with the code already filled in, so you only tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session and the window on the PC close immediately.
-4. On Android, open **SandFly Settings → Scripts → Import script**, select `flyclip.lua` from `Downloads`, and confirm **Install** (keep the `clipboard`, `speech`, and `java` permissions enabled). Your PC's IP, port, and token are already configured — no manual typing required.
-5. Go to **SandFly Settings → Commands → Scripts** and bind **FlyClip: Send to PC** and **FlyClip: Get from PC** to your preferred gestures or keyboard shortcuts (both commands support `overKeyboard = true`).
+4. On Android, open **SandFly Settings → Scripts → Import script**, select `flyclip.lua` from `Downloads`, and confirm **Install** (keep the `clipboard`, `speech`, `java`, `screen`, and `actions` permissions enabled; **Paste from PC** needs `screen` to find the focused text field and `actions` to paste into it). Your PC's IP, port, and token are already configured — no manual typing required.
+5. Go to **SandFly Settings → Commands → Scripts** and bind **FlyClip: Send to PC**, **FlyClip: Get from PC**, and **FlyClip: Paste from PC** to your preferred gestures or keyboard shortcuts (all three commands support `overKeyboard = true`).
 
 ### Option 2: Pre-configured file downloaded on PC
 
