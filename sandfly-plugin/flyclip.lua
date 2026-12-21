@@ -1,2 +1,680 @@
--- FlyClip SandFly plugin template (placeholder; full implementation in TASK-4).
-return {}
+-- FlyClip plugin for SandFly screen reader (https://github.com/ruslan-rv-ua/FlyClip)
+-- Clean template with empty default host and token.
+-- When downloaded from FlyClip Web UI or Wi-Fi pairing, defaults and manifest labels
+-- can be personalized via the trailing `-- flyclip:...` markers inside `manifest`.
+
+local manifest = {
+  id = 'flyclip',
+  name = 'FlyClip',
+  version = '0.1.0',
+  author = 'ruslan-rv-ua',
+  homepage = 'https://github.com/ruslan-rv-ua/FlyClip',
+  description = 'Sync plain-text clipboard with a Windows PC over your local network.', -- flyclip:i18n-description
+  minApiVersion = 7,
+  testedApiVersion = 10,
+  onDemand = true,
+  -- clipboard: sf.clipboard.get/set. speech: sf.message. java: non-blocking LAN TCP socket.
+  permissions = { 'clipboard', 'speech', 'java' },
+  settings = {
+    {
+      key = 'host',
+      type = 'text',
+      title = 'PC IP address', -- flyclip:i18n-setting-host-title
+      summary = 'Local IP address or hostname of your Windows PC (for example, 192.168.1.10).', -- flyclip:i18n-setting-host-summary
+      default = '', -- flyclip:default-host
+    },
+    {
+      key = 'port',
+      type = 'number',
+      title = 'LAN TCP port', -- flyclip:i18n-setting-port-title
+      summary = 'Must match the LAN TCP port in FlyClip on Windows (1 to 65535).', -- flyclip:i18n-setting-port-summary
+      default = 8765, -- flyclip:default-port
+    },
+    {
+      key = 'token',
+      type = 'text',
+      title = 'Access token', -- flyclip:i18n-setting-token-title
+      summary = 'Shared password or token configured in FlyClip on Windows.', -- flyclip:i18n-setting-token-summary
+      default = '', -- flyclip:default-token
+    },
+  },
+  commands = {
+    {
+      id = 'send_to_pc',
+      title = 'Send to PC', -- flyclip:i18n-cmd-send-title
+      overKeyboard = true,
+    },
+    {
+      id = 'get_from_pc',
+      title = 'Get from PC', -- flyclip:i18n-cmd-get-title
+      overKeyboard = true,
+    },
+  },
+}
+
+local TIMEOUT_MS = 5000
+local POLL_INTERVAL_MS = 25
+local MAX_FRAME_BYTES = 1024 * 1024 -- 1 MiB, matches FlyClip Go server
+local READ_BUFFER_BYTES = 4096
+local FALLBACK_LOCALE = 'en'
+
+-- Extensible spoken message catalog (decision-4). Add new languages by adding a table entry.
+local TRANSLATIONS = {
+  en = {
+    sent = 'Sent to PC',
+    received = 'Received from PC',
+    clipboard_empty = 'Clipboard is empty',
+    pc_clipboard_empty = 'PC clipboard is empty',
+    not_configured = 'Set PC IP and token in FlyClip settings',
+    invalid_port = 'Invalid port in FlyClip settings',
+    java_required = 'FlyClip requires the java permission',
+    clipboard_permission = 'FlyClip requires the clipboard permission',
+    clipboard_write_error = 'Could not write to clipboard',
+    busy = 'Sync already in progress',
+    payload_too_large = 'Text is too large',
+    unauthorized = 'Invalid access token',
+    timeout = 'Connection to PC timed out',
+    unreachable = 'Could not connect to PC',
+    pc_clipboard_error = 'PC clipboard error',
+    bad_response = 'Invalid response from PC',
+  },
+  uk = {
+    sent = 'Надіслано на ПК',
+    received = 'Отримано з ПК',
+    clipboard_empty = 'Буфер обміну порожній',
+    pc_clipboard_empty = 'Буфер ПК порожній',
+    not_configured = 'Вкажіть IP ПК і токен у налаштуваннях FlyClip',
+    invalid_port = 'Некоректний порт у налаштуваннях FlyClip',
+    java_required = 'Плагіну FlyClip потрібен дозвіл java',
+    clipboard_permission = 'Плагіну FlyClip потрібен дозвіл clipboard',
+    clipboard_write_error = 'Не вдалося записати в буфер обміну',
+    busy = 'Обмін уже виконується',
+    payload_too_large = 'Текст занадто великий',
+    unauthorized = 'Невірний токен доступу',
+    timeout = 'Час очікування підключення до ПК вичерпано',
+    unreachable = 'Не вдалося підключитися до ПК',
+    pc_clipboard_error = 'Помилка буфера обміну на ПК',
+    bad_response = 'Некоректна відповідь сервера ПК',
+  },
+}
+
+---------------------------------------------------------------------------------------------------
+-- Localization & logging helpers
+
+local function resolve_locale()
+  local tag = nil
+  if sf.language then
+    local ok, lang = pcall(sf.language)
+    if ok and type(lang) == 'string' and lang ~= '' then
+      tag = lang
+    end
+  end
+  if not tag and sf.locale then
+    local ok, loc = pcall(sf.locale)
+    if ok and type(loc) == 'string' and loc ~= '' then
+      tag = loc
+    end
+  end
+  if not tag then
+    return FALLBACK_LOCALE
+  end
+
+  local normalized = tag:lower():gsub('_', '-')
+  if TRANSLATIONS[normalized] then
+    return normalized
+  end
+  local base = normalized:match('^([a-z]+)')
+  if base and TRANSLATIONS[base] then
+    return base
+  end
+  return FALLBACK_LOCALE
+end
+
+local function tr(key)
+  local lang = resolve_locale()
+  local dict = TRANSLATIONS[lang] or TRANSLATIONS[FALLBACK_LOCALE]
+  return dict[key] or TRANSLATIONS[FALLBACK_LOCALE][key] or key
+end
+
+local function announce(key)
+  if sf.message then
+    sf.message(tr(key))
+  elseif sf.speak then
+    sf.speak(tr(key), { interrupt = true })
+  end
+end
+
+local function log_warn(...)
+  if sf.log and sf.log.warn then
+    sf.log.warn(...)
+  end
+end
+
+local function now_ms()
+  if sf.clock then
+    return sf.clock()
+  end
+  return math.floor(os.clock() * 1000)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Pure-Lua 5.4 Base64 (keeps Lua <-> Java boundary strictly ASCII so UTF-8/emoji survive LuaJava)
+
+local B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+local B64_ENC = {}
+local B64_DEC = {}
+for i = 1, 64 do
+  local ch = B64_ALPHABET:sub(i, i)
+  B64_ENC[i - 1] = ch
+  B64_DEC[ch:byte()] = i - 1
+end
+
+local function base64_encode(data)
+  local len = #data
+  if len == 0 then
+    return ''
+  end
+  local out = {}
+  local k = 0
+  local i = 1
+  local full_end = len - (len % 3)
+  while i <= full_end do
+    local b1, b2, b3 = data:byte(i, i + 2)
+    local n = (b1 << 16) | (b2 << 8) | b3
+    k = k + 1
+    out[k] = B64_ENC[(n >> 18) & 63]
+      .. B64_ENC[(n >> 12) & 63]
+      .. B64_ENC[(n >> 6) & 63]
+      .. B64_ENC[n & 63]
+    i = i + 3
+  end
+  local rem = len - full_end
+  if rem == 1 then
+    local b1 = data:byte(i)
+    local n = b1 << 16
+    k = k + 1
+    out[k] = B64_ENC[(n >> 18) & 63] .. B64_ENC[(n >> 12) & 63] .. '=='
+  elseif rem == 2 then
+    local b1, b2 = data:byte(i, i + 1)
+    local n = (b1 << 16) | (b2 << 8)
+    k = k + 1
+    out[k] = B64_ENC[(n >> 18) & 63]
+      .. B64_ENC[(n >> 12) & 63]
+      .. B64_ENC[(n >> 6) & 63]
+      .. '='
+  end
+  return table.concat(out)
+end
+
+local function base64_decode(str)
+  if type(str) ~= 'string' or str == '' then
+    return ''
+  end
+  local out = {}
+  local k = 0
+  local buf = 0
+  local bits = 0
+  local b1, b2 = nil, nil
+  for i = 1, #str do
+    local c = str:byte(i)
+    if c == 61 then -- '='
+      break
+    end
+    local val = B64_DEC[c]
+    if val then
+      buf = (buf << 6) | val
+      bits = bits + 6
+      if bits >= 8 then
+        bits = bits - 8
+        local byte_val = (buf >> bits) & 255
+        buf = buf & ((1 << bits) - 1)
+        if not b1 then
+          b1 = byte_val
+        elseif not b2 then
+          b2 = byte_val
+        else
+          k = k + 1
+          out[k] = string.char(b1, b2, byte_val)
+          b1, b2 = nil, nil
+        end
+      end
+    end
+  end
+  if b1 and b2 then
+    k = k + 1
+    out[k] = string.char(b1, b2)
+  elseif b1 then
+    k = k + 1
+    out[k] = string.char(b1)
+  end
+  return table.concat(out)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Settings & input validation
+
+local function sanitize_host(raw)
+  if type(raw) ~= 'string' then
+    return ''
+  end
+  local h = raw:match('^%s*(.-)%s*$')
+  h = h:gsub('^[Hh][Tt][Tt][Pp][Ss]?://', '')
+  h = h:gsub('/+$', '')
+  return h
+end
+
+local function parse_port(raw)
+  local n = tonumber(raw)
+  if not n or n ~= n or n == math.huge or n == -math.huge then
+    return nil
+  end
+  if math.floor(n) ~= n or n < 1 or n > 65535 then
+    return nil
+  end
+  return math.floor(n)
+end
+
+local function read_connection_config()
+  local host = sanitize_host(sf.settings.get('host'))
+  local token = sf.settings.get('token')
+  if host == '' or type(token) ~= 'string' or token:match('%S') == nil then
+    return nil, 'not_configured'
+  end
+
+  local port = parse_port(sf.settings.get('port'))
+  if not port then
+    return nil, 'invalid_port'
+  end
+
+  return { host = host, port = port, token = token }, nil
+end
+
+---------------------------------------------------------------------------------------------------
+-- NDJSON framing seam (isolated for future AES-256-GCM framing in v0.2 / DRAFT-6)
+
+local function encode_frame(payload)
+  local ok, encoded = pcall(json.encode, payload)
+  if not ok or type(encoded) ~= 'string' then
+    return nil, 'bad_response'
+  end
+  if #encoded > MAX_FRAME_BYTES then
+    return nil, 'payload_too_large'
+  end
+  return encoded .. '\n', nil
+end
+
+local function decode_frame(raw_line)
+  if type(raw_line) ~= 'string' then
+    return nil, 'bad_response'
+  end
+  local line = raw_line:gsub('\r?\n.*$', '')
+  if line:match('^%s*$') then
+    return nil, 'bad_response'
+  end
+  local ok, decoded = pcall(json.decode, line)
+  if not ok or type(decoded) ~= 'table' then
+    return nil, 'bad_response'
+  end
+  return decoded, nil
+end
+
+---------------------------------------------------------------------------------------------------
+-- Non-blocking LAN TCP transport (SocketChannel + sf.sleep + optional NetworkForeground)
+
+local function acquire_network_foreground()
+  local ok, nf = pcall(java.import, 'io.github.aaron_gh.sandfly.screenreader.network.NetworkForeground')
+  if not ok or not nf then
+    return nil
+  end
+  local started = now_ms()
+  local acq_ok, lease = pcall(function()
+    return nf:acquire()
+  end)
+  if not acq_ok then
+    log_warn('NetworkForeground acquire failed:', tostring(lease))
+    return nil
+  end
+  -- If HyperOS waited to lift a background network block, yield once to reset CALL_LIMIT_MS.
+  if now_ms() - started > 200 then
+    sf.sleep(10)
+  end
+  return lease
+end
+
+local function release_network_foreground(lease)
+  if lease then
+    pcall(function()
+      lease:release()
+    end)
+  end
+end
+
+local function classify_io_error(err)
+  local msg = tostring(err or ''):lower()
+  if msg:find('timeout', 1, true) or msg:find('timed out', 1, true) then
+    return 'timeout'
+  end
+  return 'unreachable'
+end
+
+local function tcp_exchange(host, port, frame_bytes)
+  if type(java) ~= 'table' or type(java.import) ~= 'function' or type(java.new) ~= 'function' then
+    return nil, 'java_required'
+  end
+
+  local ok_imp, SocketChannel, InetSocketAddress, ByteBuffer, Base64 = pcall(function()
+    return java.import('java.nio.channels.SocketChannel'),
+      java.import('java.net.InetSocketAddress'),
+      java.import('java.nio.ByteBuffer'),
+      java.import('android.util.Base64')
+  end)
+  if not ok_imp then
+    log_warn('Java import failed:', tostring(SocketChannel))
+    return nil, 'java_required'
+  end
+
+  local lease = acquire_network_foreground()
+  local channel = nil
+
+  local function finish(result, err_key)
+    if channel then
+      pcall(function()
+        channel:close()
+      end)
+    end
+    release_network_foreground(lease)
+    return result, err_key
+  end
+
+  local deadline = now_ms() + TIMEOUT_MS
+  local function is_timed_out()
+    return now_ms() >= deadline
+  end
+
+  -- 1. Resolve address & open non-blocking SocketChannel.
+  local addr_ok, addr = pcall(java.new, InetSocketAddress, host, port)
+  if not addr_ok or not addr then
+    log_warn('Address resolution failed:', tostring(addr))
+    return finish(nil, classify_io_error(addr))
+  end
+  local unres_ok, unresolved = pcall(function()
+    return addr:isUnresolved()
+  end)
+  if unres_ok and unresolved then
+    log_warn('Host unresolved:', host)
+    return finish(nil, 'unreachable')
+  end
+
+  local open_ok, ch_or_err = pcall(function()
+    local ch = SocketChannel:open()
+    ch:configureBlocking(false)
+    ch:connect(addr)
+    return ch
+  end)
+  if not open_ok or not ch_or_err then
+    log_warn('Socket open/connect failed:', tostring(ch_or_err))
+    return finish(nil, classify_io_error(ch_or_err))
+  end
+  channel = ch_or_err
+
+  -- 2. Wait for non-blocking TCP handshake without holding the Lua thread.
+  while true do
+    local fin_ok, connected = pcall(function()
+      return channel:finishConnect()
+    end)
+    if not fin_ok then
+      log_warn('TCP connect failed:', tostring(connected))
+      return finish(nil, classify_io_error(connected))
+    end
+    if connected then
+      break
+    end
+    if is_timed_out() then
+      log_warn('TCP connect timed out')
+      return finish(nil, 'timeout')
+    end
+    sf.sleep(POLL_INTERVAL_MS)
+  end
+
+  -- 3. Encode frame as ASCII Base64 -> Java byte[] -> ByteBuffer and write non-blockingly.
+  local b64_req = base64_encode(frame_bytes)
+  local wbuf_ok, write_buf = pcall(function()
+    local raw_bytes = Base64:decode(b64_req, Base64.DEFAULT)
+    return ByteBuffer:wrap(raw_bytes)
+  end)
+  if not wbuf_ok or not write_buf then
+    log_warn('Failed to prepare request buffer:', tostring(write_buf))
+    return finish(nil, 'bad_response')
+  end
+
+  while true do
+    local rem_ok, has_rem = pcall(function()
+      return write_buf:hasRemaining()
+    end)
+    if not rem_ok then
+      log_warn('Write buffer check failed:', tostring(has_rem))
+      return finish(nil, classify_io_error(has_rem))
+    end
+    if not has_rem then
+      break
+    end
+    local wr_ok, written = pcall(function()
+      return channel:write(write_buf)
+    end)
+    if not wr_ok then
+      log_warn('TCP write failed:', tostring(written))
+      return finish(nil, classify_io_error(written))
+    end
+    if written == 0 then
+      if is_timed_out() then
+        log_warn('TCP write timed out')
+        return finish(nil, 'timeout')
+      end
+      sf.sleep(POLL_INTERVAL_MS)
+    end
+  end
+
+  -- 4. Read single NDJSON response line non-blockingly up to '\n', EOF, or MAX_FRAME_BYTES.
+  local rbuf_ok, read_buf = pcall(function()
+    return ByteBuffer:allocate(READ_BUFFER_BYTES)
+  end)
+  if not rbuf_ok or not read_buf then
+    log_warn('Failed to allocate read buffer:', tostring(read_buf))
+    return finish(nil, 'bad_response')
+  end
+
+  local chunks = {}
+  local total_bytes = 0
+  local max_read = MAX_FRAME_BYTES + 2
+
+  while true do
+    local rd_ok, n = pcall(function()
+      read_buf:clear()
+      return channel:read(read_buf)
+    end)
+    if not rd_ok then
+      log_warn('TCP read failed:', tostring(n))
+      return finish(nil, classify_io_error(n))
+    end
+
+    if n == -1 then
+      break
+    elseif n > 0 then
+      local dec_ok, b64_chunk = pcall(function()
+        return Base64:encodeToString(read_buf:array(), read_buf:arrayOffset(), n, Base64.NO_WRAP)
+      end)
+      if not dec_ok or type(b64_chunk) ~= 'string' then
+        log_warn('Failed to encode response chunk:', tostring(b64_chunk))
+        return finish(nil, 'bad_response')
+      end
+      local chunk = base64_decode(b64_chunk)
+      total_bytes = total_bytes + #chunk
+      if total_bytes > max_read then
+        log_warn('Response exceeded max frame size')
+        return finish(nil, 'payload_too_large')
+      end
+      chunks[#chunks + 1] = chunk
+      if chunk:find('\n', 1, true) then
+        break
+      end
+    else
+      if is_timed_out() then
+        log_warn('TCP read timed out')
+        return finish(nil, 'timeout')
+      end
+      sf.sleep(POLL_INTERVAL_MS)
+    end
+  end
+
+  if total_bytes == 0 then
+    log_warn('Empty response from PC server')
+    return finish(nil, 'bad_response')
+  end
+
+  return finish(table.concat(chunks), nil)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Protocol error mapping & command handlers
+
+local SERVER_ERROR_KEYS = {
+  unauthorized = 'unauthorized',
+  payload_too_large = 'payload_too_large',
+  clipboard_error = 'pc_clipboard_error',
+  bad_request = 'bad_response',
+}
+
+local function map_server_error(code)
+  if type(code) == 'string' and SERVER_ERROR_KEYS[code] then
+    return SERVER_ERROR_KEYS[code]
+  end
+  return 'bad_response'
+end
+
+local function handle_send_to_pc()
+  local cfg, cfg_err = read_connection_config()
+  if not cfg then
+    announce(cfg_err)
+    return
+  end
+
+  local clip_ok, text = pcall(sf.clipboard.get)
+  if not clip_ok then
+    log_warn('Clipboard read failed:', tostring(text))
+    announce('clipboard_permission')
+    return
+  end
+  if type(text) ~= 'string' or text == '' then
+    announce('clipboard_empty')
+    return
+  end
+
+  local frame, frame_err = encode_frame({
+    op = 'set',
+    token = cfg.token,
+    text = text,
+  })
+  if not frame then
+    announce(frame_err)
+    return
+  end
+
+  local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
+  if not raw_resp then
+    announce(net_err)
+    return
+  end
+
+  local resp, dec_err = decode_frame(raw_resp)
+  if not resp then
+    log_warn('Malformed JSON response on set')
+    announce(dec_err)
+    return
+  end
+
+  if resp.ok == true then
+    announce('sent')
+  else
+    log_warn('Server rejected set:', tostring(resp.error))
+    announce(map_server_error(resp.error))
+  end
+end
+
+local function handle_get_from_pc()
+  local cfg, cfg_err = read_connection_config()
+  if not cfg then
+    announce(cfg_err)
+    return
+  end
+
+  local frame, frame_err = encode_frame({
+    op = 'get',
+    token = cfg.token,
+  })
+  if not frame then
+    announce(frame_err)
+    return
+  end
+
+  local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
+  if not raw_resp then
+    announce(net_err)
+    return
+  end
+
+  local resp, dec_err = decode_frame(raw_resp)
+  if not resp then
+    log_warn('Malformed JSON response on get')
+    announce(dec_err)
+    return
+  end
+
+  if resp.ok ~= true then
+    log_warn('Server rejected get:', tostring(resp.error))
+    announce(map_server_error(resp.error))
+    return
+  end
+
+  if type(resp.text) ~= 'string' or resp.text == '' then
+    announce('pc_clipboard_empty')
+    return
+  end
+
+  local set_ok, set_err = pcall(sf.clipboard.set, resp.text)
+  if not set_ok then
+    log_warn('Clipboard write failed:', tostring(set_err))
+    local err_str = tostring(set_err):lower()
+    if err_str:find('permission', 1, true) then
+      announce('clipboard_permission')
+    else
+      announce('clipboard_write_error')
+    end
+    return
+  end
+
+  announce('received')
+end
+
+local in_flight = false
+
+local function run_exclusive(handler)
+  if in_flight then
+    announce('busy')
+    return
+  end
+  in_flight = true
+  local ok, err = pcall(handler)
+  in_flight = false
+  if not ok then
+    log_warn('Unexpected command error:', tostring(err))
+    announce('unreachable')
+  end
+end
+
+sf.onCommand('send_to_pc', function()
+  run_exclusive(handle_send_to_pc)
+end)
+
+sf.onCommand('get_from_pc', function()
+  run_exclusive(handle_get_from_pc)
+end)
