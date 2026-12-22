@@ -4,16 +4,17 @@ title: Додати у Web UI кнопку «Довідка» з покроко�
 status: To Do
 assignee: []
 created_date: '2026-12-21T17:44:13Z'
-updated_date: '2026-12-22T08:42:30Z'
+updated_date: '2026-12-22T08:58:57Z'
 field_updated_at:
   labels: '2026-12-21T17:56:47.707Z'
-  content: '2026-12-22T08:42:30.240Z'
+  content: '2026-12-22T08:58:57.860Z'
 labels:
   - web-ui
   - docs
   - a11y
 milestone: m-2
-dependencies: []
+dependencies:
+  - TASK-15
 references:
   - server/web/index.html
   - server/web/app.js
