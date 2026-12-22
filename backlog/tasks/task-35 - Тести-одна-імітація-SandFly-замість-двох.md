@@ -4,9 +4,9 @@ title: 'Тести: одна імітація SandFly замість двох'
 status: To Do
 assignee: []
 created_date: '2026-12-22T18:23:56Z'
-updated_date: '2026-12-22T18:38:07Z'
+updated_date: '2026-12-22T20:21:26Z'
 field_updated_at:
-  content: '2026-12-22T18:38:07.399Z'
+  content: '2026-12-22T20:21:26.927Z'
 labels:
   - testing
   - sandfly
@@ -19,6 +19,7 @@ dependencies:
 references:
   - sandfly-plugin/testdata/plugin_test.lua
   - e2e/testdata/sandfly_bridge.lua
+  - server/logger_test.go
 priority: low
 type: chore
 workflow_history:
@@ -47,9 +48,16 @@ SandFly у тестах імітовано двічі: у sandfly-plugin/testdat
 - [ ] #2 У plugin_test.lua лишилися тільки тести, уявний ПК і збої, а в sandfly_bridge.lua тільки зв'язок зі справжнім FlyClip.exe
 - [ ] #3 Жодної перевірки не втрачено: спільна імітація перевіряє все, що раніше перевіряла хоча б одна з двох
 - [ ] #4 Тести плагіна й наскрізні тести проходять
+- [ ] #5 TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN не падає, коли випадковий номер порту містить цифри тестового PIN, і так само знаходить PIN у журналі, якщо він туди потрапить
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [ ] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Додано 2026-12-22 за згодою користувача (знайдено під час TASK-33): TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN у server/logger_test.go зрідка падає, приблизно 2–4 рази на 1500 запусків. Тест шукає цифри PIN у всьому журналі, а випадковий номер порту може їх містити, наприклад порт 54826 і PIN 4826. На роботу FlyClip це не впливає. Перевірку на витік PIN не послаблювати.
+<!-- SECTION:NOTES:END -->

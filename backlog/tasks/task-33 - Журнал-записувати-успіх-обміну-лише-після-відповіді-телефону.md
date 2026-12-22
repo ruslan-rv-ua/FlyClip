@@ -1,13 +1,13 @@
 ---
 id: TASK-33
 title: 'Журнал: записувати успіх обміну лише після відповіді телефону'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T18:23:54Z'
-updated_date: '2026-12-22T20:15:01Z'
+updated_date: '2026-12-22T20:21:24Z'
 field_updated_at:
-  status: '2026-12-22T20:10:03.061Z'
+  status: '2026-12-22T20:21:24.110Z'
   assignee: '2026-12-22T20:10:03.061Z'
   content: '2026-12-22T20:15:01.625Z'
 labels:
@@ -34,6 +34,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T20:15:01Z'
     checked: {ac: [1, 2, 3, 4], dod: [1]}
+  - at: '2026-12-22T20:21:24Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
