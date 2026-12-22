@@ -1,14 +1,18 @@
 ---
-id: DRAFT-10
+id: TASK-14
 title: Підказки біля полів і підказка при першому запуску у Web UI
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-21T17:44:20Z'
-updated_date: '2026-12-21T17:56:47Z'
+updated_date: '2026-12-22T08:44:05Z'
 labels:
   - web-ui
   - a11y
+milestone: m-2
 dependencies: []
+workflow_history:
+  - at: '2026-12-22T08:44:38Z'
+    status: To Do
 ---
 
 ## Description
