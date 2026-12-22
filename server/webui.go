@@ -25,6 +25,9 @@ const (
 	uiWriteTimeout     = 10 * time.Second
 )
 
+// staticFiles are the files that the pages load. The templates beside them are not served.
+var staticFiles = []string{"style.css", "app.js", "dialog.js", "messages.js", "action.js"}
+
 //go:embed web/*
 var embeddedWebFS embed.FS
 
@@ -493,8 +496,9 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	staticFS := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
 
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
-	s.mux.Handle("GET /static/style.css", staticFS)
-	s.mux.Handle("GET /static/app.js", staticFS)
+	for _, name := range staticFiles {
+		s.mux.Handle("GET /static/"+name, staticFS)
+	}
 	s.mux.HandleFunc("GET /download/flyclip.lua", s.handleDownloadPlugin)
 	s.mux.HandleFunc("GET /api/pairing/status", s.handlePairingStatusJSON)
 	s.mux.HandleFunc("GET /api/pairing/qr.svg", s.handlePairingQRSVG)

@@ -171,7 +171,7 @@ go build -ldflags "-s -w -H windowsgui -X main.version=$ver" -o FlyClip.exe ./se
 
 `go generate` adds the icon and the version details that Windows shows for the file. It downloads the `go-winres` tool on first use; you can skip this step if you do not need them.
 
-Run unit tests (plus Lua 5.4 plugin behavioral tests when `lua` is in `PATH`):
+Run unit tests (plus Lua 5.4 plugin behavioral tests when `lua` is in `PATH`, and tests of the settings page in a headless browser when Microsoft Edge or Google Chrome is installed):
 
 ```powershell
 go vet ./...

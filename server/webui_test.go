@@ -452,7 +452,15 @@ func TestWebUIBindsExclusivelyToLoopback(t *testing.T) {
 func TestWebUIStaticAssetsAndNoJSFallbacks(t *testing.T) {
 	ui, store := newTestWebUI(t, "en", nil)
 
-	for _, asset := range []string{"/static/style.css", "/static/app.js"} {
+	scripts, err := fs.Glob(embeddedWebFS, "web/*.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := []string{"/static/style.css"}
+	for _, script := range scripts {
+		assets = append(assets, "/static/"+strings.TrimPrefix(script, "web/"))
+	}
+	for _, asset := range assets {
 		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+asset, nil)
 		rec := httptest.NewRecorder()
 		ui.Handler().ServeHTTP(rec, req)
