@@ -45,7 +45,7 @@ scoop install flyclip
 
 Scoop adds a **FlyClip** shortcut to your Start Menu and persists the `data` folder in `~\scoop\persist\flyclip\data`, so your port, access token, and language settings survive `scoop update` and `scoop uninstall` (unless `--purge` is passed).
 
-**The firewall and Scoop:** Scoop installs every version into a new folder, and Windows ties its firewall permission for a program to that folder. If you only choose **Allow access** when Windows asks, the permission covers that one version, and after an update your phone can no longer connect. Create the rule for the port instead (step 3 in [Windows Defender Firewall](#windows-defender-firewall)): it keeps working after updates.
+**The firewall and Scoop:** Scoop installs every version into a new folder, and Windows ties its firewall permission for a program to that folder. If you only choose **Allow access** when Windows asks, the permission covers that one version, and after an update your phone can no longer connect. Create the rule for the port instead (step 3 in [Windows Defender Firewall](#windows-defender-firewall)): it keeps working after updates. If the rule is there before you first start FlyClip, Windows does not need to ask at all.
 
 **To update:** first exit FlyClip from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
 
