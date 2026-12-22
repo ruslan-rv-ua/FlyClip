@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T17:07:01Z'
-updated_date: '2026-12-22T17:27:46Z'
+updated_date: '2026-12-22T17:32:06Z'
 field_updated_at:
   status: '2026-12-22T17:20:48.811Z'
   assignee: '2026-12-22T17:20:48.811Z'
   labels: '2026-12-22T17:17:37.235Z'
-  content: '2026-12-22T17:27:46.860Z'
+  content: '2026-12-22T17:32:06.541Z'
 labels:
   - web-ui
   - a11y
@@ -37,6 +37,8 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T17:23:53Z'
     checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], dod: [1]}
+  - at: '2026-12-22T17:32:06Z'
+    checked: {dod: [2]}
 ---
 
 ## Description
@@ -78,7 +80,7 @@ Escape і кнопка скасування щоразу показують «Н
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [x] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
-- [ ] #2 З NVDA у звичайному браузері перевірено всі три вікна, Enter у полях і фокус після натискання кнопок
+- [x] #2 З NVDA у звичайному браузері перевірено всі три вікна, Enter у полях і фокус після натискання кнопок
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -99,4 +101,6 @@ Escape і кнопка скасування щоразу показують «Н
 Лишилося: перевірка з NVDA у звичайному браузері (Definition of Done, пункт 2).
 
 Повний e2e пройдено разом із TASK-22. Копія для перевірки з NVDA: build\FlyClip-0.2.1-test\FlyClip.exe.
+
+Перевірку з NVDA підтвердив користувач 2026-12-22.
 <!-- SECTION:NOTES:END -->
