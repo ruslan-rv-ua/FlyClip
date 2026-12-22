@@ -401,6 +401,7 @@ type logAPIResponse struct {
 type settingsAPIResponse struct {
 	OK            bool    `json:"ok"`
 	Message       string  `json:"message"`
+	Field         string  `json:"field,omitempty"` // the form field an error is about
 	Reload        bool    `json:"reload,omitempty"`
 	PairingClosed bool    `json:"pairing_closed,omitempty"`
 	Config        *Config `json:"config,omitempty"`
@@ -883,35 +884,35 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
 
 	if err := r.ParseForm(); err != nil {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, s.localizer.T(cur.Language, "ui.err_save_failed"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "", s.localizer.T(cur.Language, "ui.err_save_failed"))
 		return
 	}
 	if !s.validCSRF(r) {
 		s.logger.Warnf("webui: rejected POST /settings (invalid CSRF token)")
-		s.respondSettingsError(w, r, wantsJSON, http.StatusForbidden, s.localizer.T(cur.Language, "ui.err_csrf"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusForbidden, "", s.localizer.T(cur.Language, "ui.err_csrf"))
 		return
 	}
 
 	rawPort := strings.TrimSpace(r.FormValue("lan_port"))
 	newPort, err := strconv.Atoi(rawPort)
 	if err != nil || newPort < 1 || newPort > 65535 {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, s.localizer.T(cur.Language, "ui.err_invalid_port"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "lan_port", s.localizer.T(cur.Language, "ui.err_invalid_port"))
 		return
 	}
 	if newPort == cur.UIPort {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, s.localizer.Tf(cur.Language, "ui.err_port_equals_ui", cur.UIPort))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_equals_ui", cur.UIPort))
 		return
 	}
 
 	newToken := strings.TrimSpace(r.FormValue("token"))
 	if newToken == "" {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, s.localizer.T(cur.Language, "ui.err_empty_token"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "token", s.localizer.T(cur.Language, "ui.err_empty_token"))
 		return
 	}
 
 	newLang := NormalizeLocale(r.FormValue("language"))
 	if !s.localizer.IsValidPreference(newLang) {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, s.localizer.T(cur.Language, "ui.err_invalid_language"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "", s.localizer.T(cur.Language, "ui.err_invalid_language"))
 		return
 	}
 
@@ -940,10 +941,10 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 	if switchErr != nil {
 		s.logger.Errorf("settings: save or port switch failed (lan_port=%d): %v", newPort, switchErr)
 		if errors.Is(switchErr, ErrLANPortBind) {
-			s.respondSettingsError(w, r, wantsJSON, http.StatusConflict, s.localizer.Tf(cur.Language, "ui.err_port_busy", newPort))
+			s.respondSettingsError(w, r, wantsJSON, http.StatusConflict, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_busy", newPort))
 			return
 		}
-		s.respondSettingsError(w, r, wantsJSON, http.StatusInternalServerError, s.localizer.T(cur.Language, "ui.err_save_failed"))
+		s.respondSettingsError(w, r, wantsJSON, http.StatusInternalServerError, "", s.localizer.T(cur.Language, "ui.err_save_failed"))
 		return
 	}
 
@@ -1027,11 +1028,12 @@ func (s *WebUIServer) autostartEnabled() bool {
 	return on
 }
 
-func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Request, wantsJSON bool, statusCode int, message string) {
+func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Request, wantsJSON bool, statusCode int, field, message string) {
 	if wantsJSON {
 		writeJSONResponse(w, statusCode, settingsAPIResponse{
 			OK:      false,
 			Message: message,
+			Field:   field,
 		})
 		return
 	}

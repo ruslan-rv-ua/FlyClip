@@ -167,8 +167,12 @@ h1 {
   color: var(--accent);
 }
 
-/* Status announcements — zero wasted vertical space when empty */
+/* Status announcements — zero wasted vertical space when empty. The message stays in view while
+   the page scrolls: the save button is far below it. */
 .status-region {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 10;
   margin: 0;
 }
 
@@ -361,6 +365,25 @@ select {
   margin: 0.3rem 0 0;
   font-size: 0.82rem;
   color: var(--muted);
+}
+
+.field-error {
+  margin: 0.45rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--err-border);
+  border-left: 4px solid var(--err-border);
+  background: var(--err-bg);
+  color: var(--err-text);
+  font-size: 0.86rem;
+}
+
+.field-error[hidden] {
+  display: none;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--err-border);
 }
 
 .warning-region {

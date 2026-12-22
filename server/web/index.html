@@ -312,7 +312,7 @@
                     inputmode="numeric"
                     required
                     value="{{.Form.LANPort}}"
-                    aria-describedby="lan-port-hint">
+                    aria-describedby="lan-port-error lan-port-hint">
                   <button type="button" class="btn btn-secondary btn-compact" data-copy-from="lan-port" data-copy-kind="port" aria-label="{{.T.CopyPortAria}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -324,6 +324,7 @@
                     <span>{{.T.Copy}}</span>
                   </button>
                 </div>
+                <p id="lan-port-error" class="field-error" hidden></p>
                 <p id="lan-port-hint" class="hint">{{.T.LANPortHint}}</p>
               </div>
 
@@ -350,7 +351,7 @@
                   spellcheck="false"
                   required
                   value="{{.Form.Token}}"
-                  aria-describedby="token-hint token-warning-region">
+                  aria-describedby="token-error token-hint token-warning-region">
                 <button type="button" class="btn btn-secondary btn-compact" data-copy-from="token" data-copy-kind="token" aria-label="{{.T.CopyTokenAria}}">
                   <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -369,6 +370,7 @@
                   <span>{{.T.TokenRegenerate}}</span>
                 </button>
               </div>
+              <p id="token-error" class="field-error" hidden></p>
               <p id="token-hint" class="hint">{{.T.TokenHint}}</p>
               <div id="token-warning-region" class="warning-region" aria-live="polite" aria-atomic="true">
                 {{- if .ShortToken -}}

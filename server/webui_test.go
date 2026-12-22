@@ -357,6 +357,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty token status = %d, want 400", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"field":"token"`) {
+		t.Errorf("error must name the field token: %s", rec.Body.String())
+	}
 
 	// Port equal to UI port.
 	form.Set("token", "good-token")
@@ -369,6 +372,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("lan_port == ui_port status = %d, want 400", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"field":"lan_port"`) {
+		t.Errorf("error must name the field lan_port: %s", rec.Body.String())
+	}
 
 	// Busy LAN port rollback.
 	switcher.failBind = true
@@ -380,6 +386,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	ui.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("busy port status = %d, want 409", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"field":"lan_port"`) {
+		t.Errorf("error must name the field lan_port: %s", rec.Body.String())
 	}
 	if store.Get() != orig {
 		t.Fatalf("config was modified despite failed validations: got %+v, want %+v", store.Get(), orig)
@@ -676,6 +685,22 @@ func TestWebUIEnterSavesSettings(t *testing.T) {
 	// Hidden: no extra Tab stop and nothing new for screen readers.
 	if !strings.HasSuffix(first, " hidden") {
 		t.Errorf("the default submit button must be hidden: %s", first)
+	}
+}
+
+// app.js fills these when the server rejects a value; the description ties the text to the field.
+func TestWebUIFieldErrorsAreTiedToFields(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+	body := getWebUIPage(t, ui, "/")
+	for _, want := range []string{
+		`aria-describedby="lan-port-error lan-port-hint"`,
+		`<p id="lan-port-error" class="field-error" hidden></p>`,
+		`aria-describedby="token-error token-hint token-warning-region"`,
+		`<p id="token-error" class="field-error" hidden></p>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / HTML missing %q", want)
+		}
 	}
 }
 

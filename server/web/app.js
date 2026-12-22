@@ -73,17 +73,97 @@
     return Boolean(pairingDialog && pairingDialog.hasAttribute("open"));
   }
 
+  // Success messages go away by themselves, so an old one is not taken for the result of the last
+  // action. Errors stay until the next message: they must not be missed.
+  const successMessageMs = 10000;
+
+  function clearStatus(region) {
+    if (!region) return;
+    region.textContent = "";
+    if (region === statusRegion) {
+      document.documentElement.style.scrollPaddingTop = "";
+    }
+  }
+
+  function removeLater(region, message) {
+    setTimeout(function () {
+      // A newer message has its own timer.
+      if (region.contains(message)) clearStatus(region);
+    }, successMessageMs);
+  }
+
+  // The message stays at the top of the window while the page scrolls (see .status-region), so it
+  // must not cover the focused element, now or when the focus moves up later.
+  function keepFocusVisible(message) {
+    const gap = 12;
+    document.documentElement.style.scrollPaddingTop = message.offsetHeight + gap + "px";
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) return;
+    const box = focused.getBoundingClientRect();
+    const banner = message.getBoundingClientRect();
+    if (box.top < banner.bottom && box.bottom > banner.top) {
+      window.scrollBy(0, box.top - banner.bottom - gap);
+    }
+  }
+
   function announceStatus(text, isError) {
     const region = currentStatusRegion();
     if (!region) return;
-    region.textContent = "";
+    clearStatus(region);
     const p = document.createElement("p");
     p.className = "status-banner " + (isError ? "status-error" : "status-ok");
     p.textContent = text;
     // Brief reflow ensures screen readers re-announce identical repeated messages (e.g. Copy twice).
     requestAnimationFrame(function () {
-      region.appendChild(p);
+      region.replaceChildren(p);
+      if (region === statusRegion) keepFocusVisible(p);
+      if (!isError) removeLater(region, p);
     });
+  }
+
+  // A message that came with the page: it was in the address, so take it out there. Otherwise it
+  // would come back with every reload.
+  (function () {
+    const message = statusRegion && statusRegion.querySelector(".status-banner");
+    if (message && message.classList.contains("status-ok")) {
+      removeLater(statusRegion, message);
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("status") || url.searchParams.has("error")) {
+      url.searchParams.delete("status");
+      url.searchParams.delete("error");
+      window.history.replaceState(null, "", url.toString());
+    }
+  })();
+
+  const settingsFields = { lan_port: "lan-port", token: "token" };
+
+  function clearFieldErrors() {
+    Object.values(settingsFields).forEach(function (id) {
+      const input = document.getElementById(id);
+      const error = document.getElementById(id + "-error");
+      if (input) input.removeAttribute("aria-invalid");
+      if (error) {
+        error.textContent = "";
+        error.hidden = true;
+      }
+    });
+  }
+
+  // Shows the error next to its field and moves the focus there. Screen readers then read it as
+  // the description of the field, so the message at the top is only needed when the focus was
+  // in the field already and does not move.
+  function showFieldError(name, text) {
+    const input = document.getElementById(settingsFields[name] || "");
+    const error = input && document.getElementById(input.id + "-error");
+    if (!error) return false;
+    error.textContent = text;
+    error.hidden = false;
+    input.setAttribute("aria-invalid", "true");
+    if (document.activeElement === input) return false;
+    clearStatus(statusRegion);
+    input.focus();
+    return true;
   }
 
   // A button that waits for an answer is only marked, not disabled: the browser takes the focus
@@ -279,8 +359,10 @@
           body: body.toString(),
         });
         const data = await resp.json();
+        clearFieldErrors();
         if (!resp.ok || !data.ok) {
-          announceStatus(data.message || msg.saveFailed || "Error", true);
+          const text = data.message || msg.saveFailed || "Error";
+          if (!showFieldError(data.field, text)) announceStatus(text, true);
           return;
         }
         if (data.config && tokenInput) {
@@ -305,6 +387,9 @@
           url.searchParams.delete("status");
           url.searchParams.delete("error");
           url.searchParams.set(data.autostart_failed ? "error" : "status", data.message || "");
+          // Keep the address chosen for the plugin.
+          const ip = getSelectedPluginIP();
+          if (ip) url.searchParams.set("ip", ip);
           window.location.assign(url.toString());
           return;
         }
@@ -485,8 +570,8 @@
     const sessionID = Number(st.session_id || 0);
     if (sessionID !== watchedSessionID) {
       // A new transfer: drop messages left over from the previous one.
-      if (pairingDialogStatus) pairingDialogStatus.textContent = "";
-      if (statusRegion) statusRegion.textContent = "";
+      clearStatus(pairingDialogStatus);
+      clearStatus(statusRegion);
     }
     watchedSessionID = sessionID;
     pairingRemainingSec = Number(st.remaining_seconds || 0);
@@ -603,7 +688,15 @@
   }
 
   if (pluginIPSelect) {
-    pluginIPSelect.addEventListener("change", updateSelectedPluginIPUI);
+    pluginIPSelect.addEventListener("change", function () {
+      updateSelectedPluginIPUI();
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("ip")) {
+        // A reload must not bring back the address chosen before.
+        url.searchParams.set("ip", getSelectedPluginIP());
+        window.history.replaceState(null, "", url.toString());
+      }
+    });
   }
 
   if (pairingStartForm && csrfInput) {
@@ -784,9 +877,7 @@
 
       // Clear any stale action banner when refreshing; #log-summary-region (role=status)
       // announces the updated entry count or empty-state text without duplicating a banner.
-      if (announce && statusRegion) {
-        statusRegion.textContent = "";
-      }
+      if (announce) clearStatus(statusRegion);
     } catch (_) {
       announceStatus(msg.requestFailed || "Error", true);
     } finally {

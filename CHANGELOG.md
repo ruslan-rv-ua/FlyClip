@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Buttons on the settings and activity log pages keep the keyboard focus after you press them, so screen reader users no longer lose their place.
 - Tab and Shift+Tab now stay inside an open window (help, Wi-Fi transfer, exit) instead of moving to the browser toolbar.
 - The Wi-Fi transfer window can be closed when FlyClip has stopped running.
+- Messages such as "Settings saved." disappear after about 10 seconds and no longer come back when you reload the page. Error messages stay until the next message.
+- The result of saving is now visible without scrolling up. If the port or the access token cannot be used, the error appears next to that field and the focus moves there.
+- The PC address chosen for the plugin is kept when you change the interface language.
 
 ## [0.2.0] - 2026-12-22
 
