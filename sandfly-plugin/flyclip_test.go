@@ -94,7 +94,6 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 	requiredSnippets := []string{
 		"id = 'flyclip'",
 		"name = 'FlyClip'",
-		"version = '0.1.0'",
 		"author = 'ruslan-rv-ua'",
 		"homepage = 'https://github.com/ruslan-rv-ua/FlyClip'",
 		"minApiVersion = 7",
@@ -158,6 +157,22 @@ func TestManifestStaticContractAndMarkers(t *testing.T) {
 	}
 }
 
+// The plugin and FlyClip.exe are released together under one version, the one in VERSION.
+func TestManifestVersionMatchesVersionFile(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "VERSION"))
+	if err != nil {
+		t.Fatalf("read VERSION: %v", err)
+	}
+	want := strings.TrimSpace(string(raw))
+	m := regexp.MustCompile(`(?m)^  version = '([^']*)',`).FindStringSubmatch(extractManifestBlock(t, Template))
+	if m == nil {
+		t.Fatal("manifest has no version")
+	}
+	if m[1] != want {
+		t.Fatalf("flyclip.lua manifest version is %q, VERSION is %q", m[1], want)
+	}
+}
+
 func TestTranslationKeysParity(t *testing.T) {
 	extractBlock := func(lang string) map[string]string {
 		re := regexp.MustCompile(`(?s)\n  ` + lang + ` = \{\r?\n(.*?)\r?\n  \},`)
@@ -208,6 +223,10 @@ func TestTranslationKeysParity(t *testing.T) {
 func TestLuaBehaviorSuite(t *testing.T) {
 	luaBin, err := exec.LookPath("lua")
 	if err != nil {
+		// The release workflow sets this, so a release never goes out with these tests skipped.
+		if os.Getenv("FLYCLIP_REQUIRE_LUA") != "" {
+			t.Fatal("lua interpreter not found in PATH, and FLYCLIP_REQUIRE_LUA is set")
+		}
 		t.Skip("lua interpreter not found in PATH; skipping Lua runtime behavioral tests")
 	}
 

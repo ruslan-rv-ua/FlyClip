@@ -45,6 +45,16 @@ scoop install flyclip
 
 Scoop adds a **FlyClip** shortcut to your Start Menu and persists the `data` folder in `~\scoop\persist\flyclip\data`, so your port, access token, and language settings survive `scoop update` and `scoop uninstall` (unless `--purge` is passed).
 
+**The firewall and Scoop:** Scoop installs every version into a new folder, and Windows ties its firewall permission for a program to that folder. If you only choose **Allow access** when Windows asks, the permission covers that one version, and after an update your phone can no longer connect. Create the rule for the port instead (step 3 in [Windows Defender Firewall](#windows-defender-firewall)): it keeps working after updates.
+
+**To update:** first exit FlyClip from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
+
+```powershell
+scoop update flyclip
+```
+
+Start FlyClip again from the Start Menu.
+
 ### Portable / Direct download
 
 Download `FlyClip-v<version>-x64.exe` and `FlyClip-v<version>-x64.exe.sha256` from the [releases page](https://github.com/ruslan-rv-ua/FlyClip/releases). There is no installer and no archive to unpack — place the `.exe` (optionally renamed to `FlyClip.exe`) in any writable folder.
@@ -65,7 +75,7 @@ if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' }
 FlyClip uses **one LAN TCP port** (default `8765`) for both clipboard sync and the optional 5-minute Wi-Fi plugin download. The settings Web UI (`127.0.0.1:8766`) is loopback-only and never needs a firewall rule.
 
 1. **Make sure your home Wi-Fi is marked as Private in Windows:** open **Settings → Network & internet → Wi-Fi → `<your network>`** and set **Network profile type** to **Private network** (Windows often marks newly joined Wi-Fi networks as *Public* by default).
-2. **On the first launch prompt from Windows Defender Firewall:** tick **Private networks** only, **clear Public networks**, and choose **Allow access**.
+2. **On the first launch prompt from Windows Defender Firewall:** tick **Private networks** only, **clear Public networks**, and choose **Allow access**. If you installed FlyClip with Scoop, this permission covers only the current version, so create the rule in step 3 as well.
 3. **Or create the rule explicitly in an elevated PowerShell** (adjust `-LocalPort` if you changed the LAN port from `8765`):
 
 ```powershell
@@ -127,8 +137,12 @@ Build the GUI binary (`-H windowsgui`, no console window):
 ```powershell
 $ver = (Get-Content VERSION -Raw).Trim()
 $env:CGO_ENABLED = "0"
+$env:FLYCLIP_VERSION = $ver
+go generate ./server
 go build -ldflags "-s -w -H windowsgui -X main.version=$ver" -o FlyClip.exe ./server
 ```
+
+`go generate` adds the icon and the version details that Windows shows for the file. It downloads the `go-winres` tool on first use; you can skip this step if you do not need them.
 
 Run unit tests (plus Lua 5.4 plugin behavioral tests when `lua` is in `PATH`):
 

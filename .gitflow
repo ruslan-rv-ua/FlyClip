@@ -28,6 +28,7 @@
 	upstreamStrategy = merge
 	downstreamStrategy = merge
 	prefix = release/
+	tagprefix = v
 	autoUpdate = false
 	tag = true
 	worktree = false
@@ -38,6 +39,7 @@
 	upstreamStrategy = merge
 	downstreamStrategy = rebase
 	prefix = hotfix/
+	tagprefix = v
 	autoUpdate = false
 	tag = true
 	worktree = false

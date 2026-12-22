@@ -9,6 +9,7 @@
 *.test
 *.out
 coverage.*
+*.syso
 dist/
 build/
 
