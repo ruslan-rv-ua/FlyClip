@@ -98,7 +98,6 @@ type webUITextView struct {
 	Subtitle              string
 	VersionLabel          string
 	NavLog                string
-	StatusSection         string
 	LANIPLabel            string
 	LANIPUnavailable      string
 	OtherIPsSummary       string
@@ -123,6 +122,7 @@ type webUITextView struct {
 	PluginIntro           string
 	PluginIPLabel         string
 	PluginIPHint          string
+	PluginNoIPWarning     string
 	PluginDownloadPC      string
 	PluginWiFiStart       string
 	PluginWiFiCancel      string
@@ -863,7 +863,6 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		Subtitle:              s.localizer.T(langPref, "ui.subtitle"),
 		VersionLabel:          s.localizer.T(langPref, "ui.version_label"),
 		NavLog:                s.localizer.T(langPref, "ui.nav_log"),
-		StatusSection:         s.localizer.T(langPref, "ui.status_section"),
 		LANIPLabel:            s.localizer.T(langPref, "ui.lan_ip_label"),
 		LANIPUnavailable:      s.localizer.T(langPref, "ui.lan_ip_unavailable"),
 		OtherIPsSummary:       s.localizer.Tf(langPref, "ui.other_ips_summary", len(otherIPs)),
@@ -888,6 +887,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		PluginIntro:           s.localizer.T(langPref, "ui.plugin_intro"),
 		PluginIPLabel:         s.localizer.T(langPref, "ui.plugin_ip_label"),
 		PluginIPHint:          s.localizer.T(langPref, "ui.plugin_ip_hint"),
+		PluginNoIPWarning:     s.localizer.T(langPref, "ui.plugin_no_ip_warning"),
 		PluginDownloadPC:      s.localizer.T(langPref, "ui.plugin_download_pc"),
 		PluginWiFiStart:       s.localizer.T(langPref, "ui.plugin_wifi_start"),
 		PluginWiFiCancel:      s.localizer.T(langPref, "ui.plugin_wifi_cancel"),

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,120 @@ func TestWebUIRendersSemanticAccessibleHTML(t *testing.T) {
 	// Default 32-char token must NOT render the short-token warning.
 	if strings.Contains(body, `<p class="warning">`) {
 		t.Fatalf("short-token warning should not be rendered for 32-char token")
+	}
+}
+
+func getWebUIPage(t *testing.T, ui *WebUIServer, path string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+path, nil)
+	rec := httptest.NewRecorder()
+	ui.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", path, rec.Code)
+	}
+	return rec.Body.String()
+}
+
+// assertInOrder checks that every snippet occurs in body and that they follow each other.
+func assertInOrder(t *testing.T, body string, snippets ...string) {
+	t.Helper()
+	pos := 0
+	for _, snippet := range snippets {
+		i := strings.Index(body[pos:], snippet)
+		if i < 0 {
+			t.Fatalf("%q is missing or stands before the previous one in %q", snippet, snippets)
+		}
+		pos += i + len(snippet)
+	}
+}
+
+func TestWebUISectionOrderStartsWithPlugin(t *testing.T) {
+	for _, tc := range []struct{ lang, plugin, intro, settings, security, removed string }{
+		{"uk", "Плагін для SandFly", "Почніть звідси", "Налаштування сервера", "Пам&#39;ятка з безпеки", "Дані для підключення"},
+		{"en", "SandFly plugin", "Start here", "Server settings", "Security notes", "Connection details"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			ui, _ := newTestWebUI(t, tc.lang, nil)
+			body := getWebUIPage(t, ui, "/")
+
+			assertInOrder(t, body,
+				`<h2 id="plugin-heading">`+tc.plugin,
+				`<p class="plugin-intro">`+tc.intro,
+				`id="pairing-start-btn"`,
+				`<h2 id="settings-heading">`+tc.settings,
+				`<h2 id="security-heading">`+tc.security,
+			)
+			if n := strings.Count(body, "<section"); n != 3 {
+				t.Errorf("page has %d sections, want 3", n)
+			}
+			if strings.Contains(body, tc.removed) {
+				t.Errorf("page still contains the removed section %q", tc.removed)
+			}
+		})
+	}
+}
+
+// The visible section order must come from the markup only, so that it cannot differ from the
+// order in which screen readers read the page.
+func TestWebUIStylesDoNotReorderSections(t *testing.T) {
+	ui, _ := newTestWebUI(t, "en", nil)
+	css := getWebUIPage(t, ui, "/static/style.css")
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	reorder := regexp.MustCompile(`(?:^|[\s;{])(?:order|grid-row|grid-column|grid-area|grid-auto-flow)(?:-start|-end)?\s*:|(?:row|column|wrap)-reverse`)
+	if m := reorder.FindString(css); m != "" {
+		t.Errorf("style.css can change the visible order with %q", strings.TrimSpace(m))
+	}
+}
+
+func TestWebUIAddressIsInServerSettings(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+	body := getWebUIPage(t, ui, "/")
+
+	assertInOrder(t, body,
+		`<h2 id="settings-heading">`,
+		`<code id="primary-ip"`,
+		`data-copy-text="192.168.1.42"`,
+		`<details class="sub-details">`,
+		`data-copy-text="10.0.0.5"`,
+		`</details>`,
+		`id="lan-port"`,
+		`id="token"`,
+		`<h2 id="security-heading">`,
+	)
+}
+
+func TestWebUIWarnsWithoutNetworkAddress(t *testing.T) {
+	const warningID = `id="plugin-no-ip-warning"`
+	const describedBy = `aria-describedby="plugin-no-ip-warning plugin-token-note"`
+
+	for lang, text := range map[string]string{
+		"uk": "ПК зараз не має мережевої адреси, тому файл flyclip.lua вийде без неї",
+		"en": "This PC has no network address right now, so flyclip.lua will not contain one",
+	} {
+		t.Run(lang, func(t *testing.T) {
+			ui, _ := newTestWebUI(t, lang, nil)
+
+			body := getWebUIPage(t, ui, "/")
+			if strings.Contains(body, "plugin-no-ip-warning") {
+				t.Error("warning is shown although the PC has a network address")
+			}
+
+			ui.detectNetwork = func() LANNetworkInfo { return LANNetworkInfo{} }
+			body = getWebUIPage(t, ui, "/")
+			assertInOrder(t, body,
+				`<h2 id="plugin-heading">`,
+				warningID,
+				text,
+				`id="download-plugin-link"`,
+				describedBy,
+				`id="pairing-start-btn"`,
+				describedBy,
+				`<h2 id="settings-heading">`,
+			)
+			if strings.Contains(body, `id="primary-ip"`) {
+				t.Error("page shows an address although the PC has none")
+			}
+		})
 	}
 }
 

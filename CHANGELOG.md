@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- The settings page now warns, next to the plugin buttons, when the PC has no network address and `flyclip.lua` would come without one.
+
+### Changed
+
+- The SandFly plugin section is now first on the settings page, because FlyClip does nothing until the plugin is on the phone.
+- The PC address and the list of other addresses moved to **Server settings**, next to the port and the token. The separate **Connection details** section is gone.
+
 ### Fixed
 
 - **Send to PC** sends only what is on the phone clipboard at that moment. If FlyClip can't read it, you hear "Could not read clipboard". Before, FlyClip could silently send an older text from SandFly's clipboard history instead.
