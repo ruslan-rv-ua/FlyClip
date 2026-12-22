@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- The text on blue buttons is easier to read in the dark theme, on the settings page and on the page that opens on the phone. It no longer fades when you point at a button.
+- Grey buttons now have a clearly visible border in both themes.
 - **Send to PC** sends only what is on the phone clipboard at that moment. If FlyClip can't read it, you hear "Could not read clipboard". Before, FlyClip could silently send an older text from SandFly's clipboard history instead.
 - **Send to PC** says "Clipboard is empty" only when there is no text on the clipboard, not when FlyClip failed to read it. If FlyClip's `java` permission is off in SandFly, it now says so.
 - **Send to PC** no longer hides an open on-screen keyboard, which could happen when the clipboard was empty.

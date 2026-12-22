@@ -114,9 +114,9 @@ var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctyp
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.PageTitle}}</title>
   <style>
-    :root { color-scheme: light dark; --bg:#f4f7fb; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; --accent:#2563eb; --accent-text:#ffffff; --err-bg:#fef2f2; --err-border:#dc2626; --err-text:#991b1b; }
+    :root { color-scheme: light dark; --bg:#f4f7fb; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; --accent:#2563eb; --btn-bg:#2563eb; --btn-text:#ffffff; --err-bg:#fef2f2; --err-border:#dc2626; --err-text:#991b1b; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg:#0b101b; --card:#131a29; --text:#f1f5f9; --muted:#94a3b8; --border:#334155; --accent:#3b82f6; --accent-text:#ffffff; --err-bg:#361017; --err-border:#f87171; --err-text:#fecaca; }
+      :root { --bg:#0b101b; --card:#131a29; --text:#f1f5f9; --muted:#94a3b8; --border:#334155; --accent:#3b82f6; --err-bg:#361017; --err-border:#f87171; --err-text:#fecaca; }
     }
     * { box-sizing: border-box; }
     body { margin:0; min-height:100vh; padding:1.25rem 1rem; font-family:system-ui,-apple-system,Roboto,sans-serif; line-height:1.5; background:var(--bg); color:var(--text); display:grid; place-items:center; }
@@ -128,7 +128,7 @@ var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctyp
     input[type="text"] { width:100%; min-height:3.25rem; padding:0.6rem 0.9rem; font-size:1.6rem; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:0.35em; text-align:center; color:var(--text); background:var(--bg); border:2px solid var(--border); border-radius:0.6rem; }
     input[type="text"]:focus, button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; border-color:var(--accent); }
     .hint { margin:0.4rem 0 1rem; font-size:0.88rem; color:var(--muted); }
-    button { width:100%; min-height:3.1rem; padding:0.7rem 1rem; font:inherit; font-size:1.02rem; font-weight:600; color:var(--accent-text); background:var(--accent); border:none; border-radius:0.6rem; cursor:pointer; }
+    button { width:100%; min-height:3.1rem; padding:0.7rem 1rem; font:inherit; font-size:1.02rem; font-weight:600; color:var(--btn-text); background:var(--btn-bg); border:none; border-radius:0.6rem; cursor:pointer; }
     .note { margin:1rem 0 0; font-size:0.86rem; color:var(--muted); }
   </style>
 </head>

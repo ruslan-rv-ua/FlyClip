@@ -1,12 +1,15 @@
 ---
 id: TASK-16
 title: 'Web UI: виправити слабкий контраст кнопок'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T09:08:54Z'
-updated_date: '2026-12-22T10:22:23Z'
+updated_date: '2026-12-22T11:34:53Z'
 field_updated_at:
-  content: '2026-12-22T10:22:23.933Z'
+  content: '2026-12-22T11:34:53.766Z'
+  status: '2026-12-22T11:34:53.766Z'
+  assignee: '2026-12-22T11:34:53.766Z'
 labels:
   - web-ui
   - a11y
@@ -22,6 +25,9 @@ ordinal: 9000
 workflow_history:
   - at: '2026-12-22T09:08:55Z'
     status: To Do
+  - at: '2026-12-22T11:34:53Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -55,3 +61,13 @@ workflow_history:
 - [ ] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 - [ ] #2 Контраст виміряно на запущеній сторінці в обох темах, разом зі станом під курсором
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. style.css: give the blue buttons their own colours (--btn-primary-*), so --accent keeps painting icons, field borders and checkboxes unchanged. Dark theme: gradient #2563eb to #1d4ed8, hover slightly lighter but still at least 4.5:1.
+2. style.css: a separate, stronger border colour for the grey buttons, at rest and on hover.
+3. pairing.go: a separate button colour on the phone page; --accent stays for the focus outline.
+4. A Go test that computes the contrast from the served styles in both themes.
+5. CHANGELOG; measure in a browser on the running page with test data (both themes, rest, hover, pressed).
+<!-- SECTION:PLAN:END -->
