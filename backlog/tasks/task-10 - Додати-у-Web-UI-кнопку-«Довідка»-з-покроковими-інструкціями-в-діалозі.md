@@ -1,16 +1,16 @@
 ---
 id: TASK-10
 title: Додати у Web UI кнопку «Довідка» з покроковими інструкціями в діалозі
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T17:44:13Z'
-updated_date: '2026-12-22T11:50:37Z'
+updated_date: '2026-12-22T11:51:02Z'
 field_updated_at:
-  status: '2026-12-22T11:42:36.596Z'
+  status: '2026-12-22T11:51:02.687Z'
   assignee: '2026-12-22T11:42:36.596Z'
   labels: '2026-12-21T17:56:47.707Z'
-  content: '2026-12-22T11:50:37.001Z'
+  content: '2026-12-22T11:51:02.687Z'
 labels:
   - web-ui
   - docs
@@ -47,6 +47,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T11:48:42Z'
     checked: {ac: [1, 2, 3, 4, 5, 6, 7], dod: [2]}
+  - at: '2026-12-22T11:51:02Z'
+    from: In Progress
+    status: Done
+    checked: {dod: [1]}
 ---
 
 ## Description
@@ -74,7 +78,7 @@ Web UI має кілька розділів (стан, налаштування,
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Довідку перевірено з NVDA: діалог оголошується, кроки доступні навігацією за заголовками
+- [x] #1 Довідку перевірено з NVDA: діалог оголошується, кроки доступні навігацією за заголовками
 - [x] #2 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 <!-- DOD:END -->
 
@@ -106,3 +110,11 @@ go vet ./... and go test ./... pass. The e2e tests were not run: they need the u
 
 Later, with the user's consent: README.md and README.uk.md no longer mention a reset. They now say to enter the new values, or to remove FlyClip in SandFly and import the file again.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The settings page has a Help button in the header. It opens a window with five steps, from getting the plugin onto the phone to when a new token is needed, and answers to common problems, in Ukrainian and English. Without JavaScript or <dialog> support the same help is a plain section of the page. README.md and README.uk.md no longer mention a reset that SandFly does not have.
+
+Checked with unit tests, in a browser with the keyboard (both themes, narrow screen, active Wi-Fi transfer, no JavaScript, log page) and by the user with NVDA. The e2e tests were not run; run them before the 0.1.1 release.
+<!-- SECTION:FINAL_SUMMARY:END -->
