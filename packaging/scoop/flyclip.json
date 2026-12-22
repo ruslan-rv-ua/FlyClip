@@ -1,0 +1,52 @@
+{
+    "##": [
+        "The manifest for the author's bucket, https://github.com/ruslan-rv-ua/scoop-bucket. This",
+        "copy is the seed: it goes into the bucket as bucket/flyclip.json once, by hand, after the",
+        "first release, with the real hash from that release's .sha256 in place of the zeros. From",
+        "then on the bucket's own Excavator bumps the bucket's copy; nothing bumps this one.",
+        "",
+        "The '#/FlyClip.exe' fragment renames the download, so 'bin' and 'shortcuts' stay the same",
+        "across versions. 'persist' keeps the data folder beside the exe across updates.",
+        "",
+        "'notes' names no firewall command on purpose: scoop wraps long lines with real line",
+        "breaks, and New-NetFirewallRule cut off after '-Action Allow' would let everything in."
+    ],
+    "version": "0.1.0",
+    "description": "Plain-text clipboard sync between Windows and Android over the local network, through a plugin for the SandFly screen reader",
+    "homepage": "https://github.com/ruslan-rv-ua/FlyClip",
+    "license": "MIT",
+    "notes": [
+        "Before 'scoop update flyclip', exit FlyClip from its tray menu:",
+        "Scoop does not update a running program.",
+        "",
+        "Your phone can connect only if Windows Firewall lets it in.",
+        "Permission given to the program covers one version only,",
+        "so add a rule for the port instead:",
+        "https://github.com/ruslan-rv-ua/FlyClip#windows-defender-firewall"
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/ruslan-rv-ua/FlyClip/releases/download/v0.1.0/FlyClip-v0.1.0-x64.exe#/FlyClip.exe",
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+    },
+    "bin": "FlyClip.exe",
+    "shortcuts": [
+        [
+            "FlyClip.exe",
+            "FlyClip"
+        ]
+    ],
+    "persist": "data",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/ruslan-rv-ua/FlyClip/releases/download/v$version/FlyClip-v$version-x64.exe#/FlyClip.exe",
+                "hash": {
+                    "url": "$url.sha256"
+                }
+            }
+        }
+    }
+}

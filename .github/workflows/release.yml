@@ -1,0 +1,194 @@
+# A pushed `v*` tag checks, builds and publishes FlyClip on a GitHub Release:
+#   FlyClip-v<version>-x64.exe, its .sha256 checksum, and the clean flyclip.lua.
+# A run started by hand (Actions -> Release -> Run workflow) does the same checks and build and
+# keeps the files with the run for download, but creates no tag and no release.
+#
+# Scoop needs nothing from here: the bucket's own Excavator finds the release and takes the hash
+# from the .sha256 file. The steps around a release are in the Backlog document «Випуск релізу».
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Only the publish job may write.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      # Actions are pinned by commit: this workflow makes the files people download.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tag may add a pre-release suffix (v0.1.0-rc.1) that VERSION does not have. The exe
+      # shows the full version, suffix included.
+      - name: Check the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          if ($base -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION '$base' is not X.Y.Z" }
+          if ($env:EVENT -eq 'push') {
+            if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$') { throw "tag '$env:TAG' is not vX.Y.Z or vX.Y.Z-suffix" }
+            if ($Matches[1] -cne $base) { throw "tag '$env:TAG' does not match VERSION '$base'" }
+            $version = $env:TAG.Substring(1)
+          } else {
+            # Marked, so that this exe is never taken for the released one.
+            $version = "$base-test.$env:RUN"
+          }
+          "BASE=$base" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "ASSET=FlyClip-v$version-x64.exe" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "prerelease=$($version.Contains('-').ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "Building $version"
+
+      # The version's CHANGELOG.md section, then the fixed text about the files. A section runs
+      # to the next `## [` line or to the link references at the end of the file.
+      - name: Write the release notes
+        run: |
+          $body = @()
+          $found = $false
+          foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line.StartsWith('## [')) {
+              if ($found) { break }
+              $found = $line.StartsWith("## [$env:BASE]")
+              continue
+            }
+            if ($found -and $line -notmatch '^\[[^\]]+\]: ') { $body += $line }
+          }
+          if (-not $found) { throw "CHANGELOG.md has no '## [$env:BASE]' section" }
+          # Subheadings alone are not a description of the release.
+          if (-not ($body | Where-Object { $_.Trim() -and -not $_.StartsWith('#') })) {
+            throw "the [$env:BASE] section of CHANGELOG.md is empty"
+          }
+          $footer = (Get-Content .github/release-footer.md -Raw).Replace('{version}', $env:VERSION)
+          New-Item -ItemType Directory dist | Out-Null
+          $notes = ($body -join "`n").Trim() + "`n`n" + $footer.Trim() + "`n"
+          Set-Content dist/release-notes.md $notes -NoNewline
+          $notes
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # SandFly runs plugins on Lua 5.4, and the runner image has no Lua.
+      - name: Build Lua 5.4 for the plugin tests
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'lua'
+          New-Item -ItemType Directory $dir | Out-Null
+          $archive = Join-Path $dir 'lua.tar.gz'
+          Invoke-WebRequest 'https://www.lua.org/ftp/lua-5.4.8.tar.gz' -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if ($hash -ne '4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae') { throw "unexpected Lua archive hash $hash" }
+          tar -xzf $archive -C $dir --strip-components=1
+          if ($LASTEXITCODE) { throw 'tar failed' }
+          $sources = Get-ChildItem "$dir/src/*.c" -Exclude luac.c | ForEach-Object FullName
+          gcc -O2 -o "$dir/lua.exe" @sources
+          if ($LASTEXITCODE) { throw 'gcc failed' }
+          $dir >> $env:GITHUB_PATH
+
+      - name: Check that lua is 5.4
+        run: |
+          $lua = lua -v
+          $lua
+          if ("$lua" -notmatch '^Lua 5\.4\.') { throw 'lua in PATH is not Lua 5.4' }
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        env:
+          FLYCLIP_REQUIRE_LUA: 1
+        run: go test -count=1 ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: 0
+        run: |
+          $env:FLYCLIP_VERSION = $env:VERSION
+          go generate ./server
+          if ($LASTEXITCODE) { throw 'go generate failed' }
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$env:VERSION" -o "dist/$env:ASSET" ./server
+          if ($LASTEXITCODE) { throw 'go build failed' }
+
+      # The file details and the version the program itself shows are set in two different ways,
+      # so both are read back from the built exe.
+      - name: Check the built exe
+        run: |
+          $exe = Get-Item "dist/$env:ASSET"
+          $info = $exe.VersionInfo
+          $info | Format-List ProductName, FileDescription, CompanyName, FileVersion, ProductVersion
+          if ($info.ProductName -cne 'FlyClip') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.FileVersion -cne $env:VERSION) { throw "FileVersion is '$($info.FileVersion)', not '$env:VERSION'" }
+          if ($info.ProductVersion -cne $env:VERSION) { throw "ProductVersion is '$($info.ProductVersion)', not '$env:VERSION'" }
+
+          # Started from a copy, because FlyClip creates its data folder beside the exe.
+          $dir = Join-Path $env:RUNNER_TEMP 'run'
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item $exe "$dir/FlyClip.exe"
+          $process = Start-Process "$dir/FlyClip.exe" -PassThru
+          try {
+            $page = (Invoke-WebRequest 'http://127.0.0.1:8766/' -MaximumRetryCount 15 -RetryIntervalSec 2).Content
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+          if ($page -notmatch [regex]::Escape($env:VERSION)) { throw "the settings page does not show version $env:VERSION" }
+          "The settings page shows $env:VERSION"
+
+      - name: Add the checksum and the plugin
+        run: |
+          $hash = (Get-FileHash "dist/$env:ASSET" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash *$env:ASSET" | Out-File "dist/$env:ASSET.sha256" -Encoding ascii -NoNewline
+          Copy-Item sandfly-plugin/flyclip.lua dist/flyclip.lua
+          Get-Content "dist/$env:ASSET.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FlyClip-v${{ steps.version.outputs.version }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: FlyClip-v${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          cd dist
+          sha256sum -c "FlyClip-$TAG-x64.exe.sha256"
+          gh release create "$TAG" \
+            "FlyClip-$TAG-x64.exe" "FlyClip-$TAG-x64.exe.sha256" flyclip.lua \
+            --verify-tag --title "FlyClip $TAG" --notes-file release-notes.md --prerelease="$PRERELEASE"
+          gh release view "$TAG" --json name,isPrerelease,assets --jq '{name, isPrerelease, assets: [.assets[].name]}'

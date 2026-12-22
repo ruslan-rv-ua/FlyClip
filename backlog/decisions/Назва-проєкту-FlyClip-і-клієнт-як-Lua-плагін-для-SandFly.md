@@ -1,6 +1,7 @@
 ---
+updated_date: '2026-12-21T08:04:00Z'
+title: Android-клієнт реалізується як on-demand Lua-плагін для SandFly
 id: decision-1
-title: Назва проєкту FlyClip і клієнт як Lua-плагін для SandFly
 date: '2026-12-21T07:08:16Z'
 status: accepted
 ---
@@ -13,7 +14,7 @@ status: accepted
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-Назвати проєкт і плагін однаково — FlyClip (папка C:\dev\FlyClip\). Реалізувати Android-клієнт як Lua-плагін flyclip.lua для SandFly у режимі onDemand = true з налаштуваннями та двома ручними командами («Надіслати на ПК» / «Отримати з ПК») у MVP v0.1.
+Реалізувати Android-клієнт як Lua-плагін flyclip.lua для скрінрідера SandFly у режимі onDemand = true з екраном налаштувань і двома ручними командами («Надіслати на ПК» / «Отримати з ПК») у MVP v0.1.
 <!-- SECTION:DECISION:END -->
 
 ## Consequences
