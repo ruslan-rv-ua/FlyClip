@@ -223,6 +223,11 @@
     checkOpen(transfer(), when);
   }
 
+  // As in browsers that have no windows over the page.
+  function withoutModalWindows() {
+    delete HTMLDialogElement.prototype.showModal;
+  }
+
   const cases = [
     {
       name: "help window",
@@ -408,6 +413,70 @@
         press($("pairing-cancel-btn"));
         await untilTransferCloses("cancelled");
         await untilBanner(pageRegion(), false, "cancelled");
+      },
+    },
+    {
+      name: "page behind the transfer window",
+      page: "/",
+      setup: "transfer",
+      run: async function () {
+        checkOpen(transfer(), "loaded");
+        for (const id of ["plugin-ip", "lan-port", "save-btn"]) {
+          $(id).focus();
+          check(document.activeElement !== $(id), id + " can be used behind the window");
+        }
+      },
+    },
+    {
+      name: "another address while the transfer is shown in place",
+      page: "/",
+      setup: "transfer",
+      before: withoutModalWindows,
+      run: async function () {
+        const first = "192.168.1.42";
+        const second = "10.0.0.5";
+        const chooseAddress = function (ip) {
+          $("plugin-ip").focus();
+          $("plugin-ip").value = ip;
+          $("plugin-ip").dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const shows = function (ip) {
+          const url = "http://" + ip + ":8765";
+          return (
+            $("pairing-url").textContent === url &&
+            $("pairing-desc-url").textContent === url &&
+            $("pairing-qr").getAttribute("src").startsWith("/api/pairing/qr.svg?ip=" + ip + "&")
+          );
+        };
+        check(transfer().open && !transfer().matches(":modal"), "the transfer is not shown in place");
+        check(shows(first), "loaded: " + $("pairing-url").textContent);
+        const code = $("pairing-desc-pin").textContent;
+
+        chooseAddress(second);
+        checkRequests(["/api/pairing/status"], "chosen");
+        await until(() => shows(second), "the window shows the chosen address");
+        check($("pairing-desc-pin").textContent === code, "the code has changed");
+        checkFocus($("plugin-ip"), "chosen");
+
+        // The answers can come in the wrong order.
+        const releaseOld = holdAnswers();
+        chooseAddress(first);
+        const releaseNew = holdAnswers();
+        chooseAddress(second);
+        releaseNew();
+        await pause(50);
+        releaseOld();
+        await pause(50);
+        check(shows(second), "an outdated answer is shown: " + $("pairing-url").textContent);
+
+        $("verbose-log").click();
+        press($("save-btn"));
+        await until(() => banner(transferRegion()), "saved");
+        check(transfer().open && shows(second), "the save changes the window");
+
+        $("token").value = "another-token-1234567890";
+        press($("save-btn"));
+        await until(() => !transfer().open, "a new token ends the transfer");
       },
     },
   ];
@@ -614,6 +683,8 @@
       "/test/open?" + new URLSearchParams({ case: String(i), page: cases[i].page, setup: cases[i].setup || "" })
     );
   }
+
+  if (index >= 0 && cases[index].before) cases[index].before();
 
   document.addEventListener("DOMContentLoaded", async function () {
     if (index < 0) {

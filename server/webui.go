@@ -75,18 +75,23 @@ type pluginIPOption struct {
 	Label string
 }
 
+// pairingView describes the window of the Wi-Fi transfer: index.html shows it when the page is loaded,
+// and app.js gets it as JSON after that. Both only show what is here.
 type pairingView struct {
-	Active             bool
-	SessionID          uint64
-	URL                string
-	URLUnavailable     string
-	QRImageURL         string
-	PIN                string
-	PINSpaced          string
-	PINAria            string
-	RemainingSeconds   int
-	RemainingFormatted string
-	AttemptsRemaining  int
+	Status         PairingSnapshot `json:"status"`
+	URL            string          `json:"url,omitempty"`             // the page to open on the phone
+	URLUnavailable string          `json:"url_unavailable,omitempty"` // shown in place of URL if there is none
+	QRImageURL     string          `json:"qr_url,omitempty"`
+	PINAria        string          `json:"pin_aria,omitempty"` // the code digit by digit, for screen readers
+	LANPort        int             `json:"lan_port"`
+	OutcomeMessage string          `json:"outcome_message,omitempty"` // how the last transfer ended
+	OutcomeIsError bool            `json:"outcome_is_error,omitempty"`
+}
+
+// RemainingFormatted is the time left when the page is loaded. After that app.js counts the seconds.
+func (v *pairingView) RemainingFormatted() string {
+	seconds := max(v.Status.RemainingSeconds, 0)
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
 // webUIFormView holds the values of the settings form. The JSON names are the names of the fields.
@@ -108,7 +113,7 @@ type webUIPageData struct {
 	SelectedPluginIP string
 	SavedLANPort     int
 	SavedConfirmExit bool
-	Pairing          pairingView
+	Pairing          *pairingView
 	Form             webUIFormView
 	Saved            webUIFormView // what is in use; the form differs from it after "Regenerate token"
 	ShortToken       bool
@@ -153,18 +158,6 @@ type logAPIResponse struct {
 	LogText        string   `json:"log_text"`
 	CountSummary   string   `json:"count_summary"`
 	EmptyMessage   string   `json:"empty_message"`
-}
-
-// pairingStatusView is the state of the Wi-Fi transfer for app.js.
-type pairingStatusView struct {
-	Status         PairingSnapshot `json:"status"`
-	URL            string          `json:"url,omitempty"`
-	URLUnavailable string          `json:"url_unavailable,omitempty"`
-	QRImageURL     string          `json:"qr_url,omitempty"`
-	PINAria        string          `json:"pin_aria,omitempty"`
-	LANPort        int             `json:"lan_port"`
-	OutcomeMessage string          `json:"outcome_message,omitempty"`
-	OutcomeIsError bool            `json:"outcome_is_error,omitempty"`
 }
 
 // NewWebUIServer constructs a WebUIServer with embedded templates, static assets, and CSRF protection.
@@ -384,7 +377,7 @@ func (s *WebUIServer) handlePairingStatusJSON(w http.ResponseWriter, r *http.Req
 	cfg := s.store.Get()
 	snap := s.pairing.Status()
 	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
-	writeJSONResponse(w, http.StatusOK, actionAnswer{OK: true, pairingStatusView: s.pairingStatus(cfg, snap, selectedIP)})
+	writeJSONResponse(w, http.StatusOK, actionAnswer{OK: true, pairingView: s.describePairing(cfg, snap, selectedIP)})
 }
 
 // handlePairingQRSVG serves the QR code for the active Wi-Fi transfer: the phone page address on the
@@ -425,9 +418,9 @@ func (s *WebUIServer) startPairing(form url.Values) actionResult {
 		return failedAction(http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_pairing_start"), err)
 	}
 	return actionResult{answer: actionAnswer{
-		OK:                true,
-		Message:           s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced),
-		pairingStatusView: s.pairingStatus(cfg, snap, selectPluginIP(s.detectNetwork(), form.Get("ip"))),
+		OK:          true,
+		Message:     s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced),
+		pairingView: s.describePairing(cfg, snap, selectPluginIP(s.detectNetwork(), form.Get("ip"))),
 	}}
 }
 
@@ -435,32 +428,29 @@ func (s *WebUIServer) cancelPairing(form url.Values) actionResult {
 	cfg := s.store.Get()
 	s.pairing.Cancel()
 	return actionResult{answer: actionAnswer{
-		OK:                true,
-		Message:           s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled"),
-		pairingStatusView: s.pairingStatus(cfg, s.pairing.Status(), selectPluginIP(s.detectNetwork(), form.Get("ip"))),
+		OK:          true,
+		Message:     s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled"),
+		pairingView: s.describePairing(cfg, s.pairing.Status(), selectPluginIP(s.detectNetwork(), form.Get("ip"))),
 	}}
 }
 
-func (s *WebUIServer) pairingStatus(cfg Config, snap PairingSnapshot, selectedIP string) *pairingStatusView {
-	resp := &pairingStatusView{
-		Status:  snap,
-		LANPort: cfg.LANPort,
-	}
+// describePairing is the only place where the window of the Wi-Fi transfer is put together.
+func (s *WebUIServer) describePairing(cfg Config, snap PairingSnapshot, selectedIP string) *pairingView {
+	view := &pairingView{Status: snap, LANPort: cfg.LANPort}
 	if selectedIP != "" {
-		resp.URL = fmt.Sprintf("http://%s:%d", selectedIP, cfg.LANPort)
-		if snap.Active {
-			resp.QRImageURL = pairingQRImageURL(selectedIP, snap.SessionID)
-		}
+		view.URL = pairingPhoneURL(selectedIP, cfg.LANPort)
 	} else {
-		resp.URLUnavailable = s.localizer.Tf(cfg.Language, "ui.pairing_url_unavailable", cfg.LANPort)
-	}
-	if snap.Active && snap.PINSpaced != "" {
-		resp.PINAria = s.localizer.Tf(cfg.Language, "ui.pairing_pin_aria", snap.PINSpaced)
+		view.URLUnavailable = s.localizer.Tf(cfg.Language, "ui.pairing_url_unavailable", cfg.LANPort)
 	}
 	if !snap.Active {
-		resp.OutcomeMessage, resp.OutcomeIsError = s.pairingOutcomeMessage(cfg.Language, snap.LastOutcome)
+		view.OutcomeMessage, view.OutcomeIsError = s.pairingOutcomeMessage(cfg.Language, snap.LastOutcome)
+		return view
 	}
-	return resp
+	if selectedIP != "" {
+		view.QRImageURL = pairingQRImageURL(selectedIP, snap.SessionID)
+	}
+	view.PINAria = s.localizer.Tf(cfg.Language, "ui.pairing_pin_aria", snap.PINSpaced)
+	return view
 }
 
 func (s *WebUIServer) pairingOutcomeMessage(langPref string, outcome PairingOutcome) (string, bool) {
@@ -653,28 +643,6 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, requestedIP string, mes
 	pluginIPOptions := buildPluginIPOptions(netInfo)
 	selectedPluginIP := selectPluginIP(netInfo, requestedIP)
 
-	snap := s.pairing.Status()
-	pView := pairingView{
-		Active:             snap.Active,
-		SessionID:          snap.SessionID,
-		PIN:                snap.PIN,
-		PINSpaced:          snap.PINSpaced,
-		RemainingSeconds:   snap.RemainingSeconds,
-		RemainingFormatted: formatCountdownMMSS(snap.RemainingSeconds),
-		AttemptsRemaining:  snap.AttemptsRemaining,
-	}
-	if selectedPluginIP != "" {
-		pView.URL = fmt.Sprintf("http://%s:%d", selectedPluginIP, savedCfg.LANPort)
-		if snap.Active {
-			pView.QRImageURL = pairingQRImageURL(selectedPluginIP, snap.SessionID)
-		}
-	} else {
-		pView.URLUnavailable = s.localizer.Tf(langPref, "ui.pairing_url_unavailable", savedCfg.LANPort)
-	}
-	if snap.Active && snap.PINSpaced != "" {
-		pView.PINAria = s.localizer.Tf(langPref, "ui.pairing_pin_aria", snap.PINSpaced)
-	}
-
 	data := webUIPageData{
 		Version:          s.version,
 		CSRFToken:        s.csrfToken,
@@ -683,7 +651,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, requestedIP string, mes
 		SelectedPluginIP: selectedPluginIP,
 		SavedLANPort:     savedCfg.LANPort,
 		SavedConfirmExit: savedCfg.ConfirmExit,
-		Pairing:          pView,
+		Pairing:          s.describePairing(savedCfg, s.pairing.Status(), selectedPluginIP),
 		Form:             form,
 		Saved:            saved,
 		ShortToken:       isShortToken(form.Token),
@@ -736,13 +704,6 @@ func selectPluginIP(netInfo LANNetworkInfo, requestedIP string) string {
 		}
 	}
 	return netInfo.PrimaryIP
-}
-
-func formatCountdownMMSS(seconds int) string {
-	if seconds < 0 {
-		seconds = 0
-	}
-	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
 func isShortToken(token string) bool {

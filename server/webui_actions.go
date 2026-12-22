@@ -40,7 +40,7 @@ type actionAnswer struct {
 	Settings      *webUIFormView `json:"settings,omitempty"` // all settings in use after the save
 	PairingClosed bool           `json:"pairing_closed,omitempty"`
 	Token         string         `json:"token,omitempty"` // a new token, not saved yet
-	*pairingStatusView
+	*pairingView
 }
 
 func failedAction(status int, message string, err error) actionResult {

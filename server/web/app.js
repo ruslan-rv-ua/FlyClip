@@ -27,7 +27,6 @@ const pairingQRImg = document.getElementById("pairing-qr");
 const pairingRemainingEl = document.getElementById("pairing-remaining");
 const pairingAttemptsEl = document.getElementById("pairing-attempts");
 
-let currentLANPort = pluginCard ? Number(pluginCard.getAttribute("data-lan-port") || "8765") : 8765;
 let watchedSessionID = pluginCard ? Number(pluginCard.getAttribute("data-pairing-session-id") || "0") : 0;
 let pairingRemainingSec = pluginCard ? Number(pluginCard.getAttribute("data-pairing-remaining") || "0") : 0;
 let pairingCountdownTimer = null;
@@ -227,7 +226,6 @@ function showSettings(settings) {
   });
   updateShortTokenWarning();
   setLANPort(settings.lan_port);
-  updateSelectedPluginIPUI();
   if (exitForm) {
     exitForm.setAttribute("data-confirm", settings.confirm_exit ? "1" : "0");
   }
@@ -253,9 +251,8 @@ if (form) {
 
 // The firewall command in the help contains the LAN port, which can change without a reload.
 function setLANPort(port) {
-  currentLANPort = Number(port);
   document.querySelectorAll(".help-lan-port").forEach(function (el) {
-    el.textContent = String(currentLANPort);
+    el.textContent = String(port);
   });
 }
 
@@ -282,19 +279,11 @@ function updateSelectedPluginIPUI() {
   document.querySelectorAll('input[type="hidden"][name="ip"]').forEach(function (input) {
     input.value = ip;
   });
-  if (pairingDialog && pairingDialog.isShown() && ip && pairingURLCode && pairingURLRow) {
-    const phoneURL = "http://" + ip + ":" + currentLANPort;
-    pairingURLCode.textContent = phoneURL;
-    pairingURLRow.hidden = false;
-    if (pairingURLUnavailable) pairingURLUnavailable.hidden = true;
-    if (pairingDescURL) pairingDescURL.textContent = phoneURL;
-    setPairingQR(pairingQRURL(ip, watchedSessionID));
+  // The page behind the window is blocked, but where the window is shown in place, another address can be
+  // chosen during a transfer.
+  if (pairingDialog && pairingDialog.isShown()) {
+    pollPairingStatus();
   }
-}
-
-function pairingQRURL(ip, sessionID) {
-  if (!ip || !sessionID) return "";
-  return "/api/pairing/qr.svg?ip=" + encodeURIComponent(ip) + "&session=" + encodeURIComponent(String(sessionID));
 }
 
 // Shows the QR code image for src, or hides it when src is empty (no LAN IP or no transfer).
@@ -343,6 +332,7 @@ function hidePairing() {
   setPairingQR("");
 }
 
+// Shows the transfer as the server describes it (see pairingView in webui.go).
 function applyPairingPayload(data) {
   if (!pairingDialog || !data.status) return;
   // A status poll sent before a cancel request must not reopen the dialog.
@@ -437,8 +427,9 @@ async function cancelPairing(reopenOnFailure) {
 async function pollPairingStatus() {
   const ip = getSelectedPluginIP();
   const data = await askServer("/api/pairing/status" + (ip ? "?ip=" + encodeURIComponent(ip) : ""));
-  // Without an answer the next tick asks again.
-  if (data.ok) applyPairingPayload(data);
+  // Without an answer the next tick asks again. An answer for an address that is no longer chosen is
+  // outdated: another one is on its way.
+  if (data.ok && ip === getSelectedPluginIP()) applyPairingPayload(data);
 }
 
 function startPairingTimers() {

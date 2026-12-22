@@ -600,7 +600,7 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	if startRec.Code != http.StatusOK {
 		t.Fatalf("POST /pairing/start status = %d, body = %s", startRec.Code, startRec.Body.String())
 	}
-	var startResp pairingStatusView
+	var startResp pairingView
 	if err := json.Unmarshal(startRec.Body.Bytes(), &startResp); err != nil {
 		t.Fatalf("decode start response: %v", err)
 	}
@@ -858,14 +858,14 @@ func TestWebUIPairingQRCode(t *testing.T) {
 		ui.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+target, nil))
 		return rec
 	}
-	status := func(ip string) pairingStatusView {
+	status := func(ip string) pairingView {
 		t.Helper()
 		target := "/api/pairing/status"
 		if ip != "" {
 			target += "?ip=" + url.QueryEscape(ip)
 		}
 		rec := get(target)
-		var resp pairingStatusView
+		var resp pairingView
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode status: %v", err)
 		}

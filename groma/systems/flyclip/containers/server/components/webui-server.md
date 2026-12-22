@@ -12,7 +12,7 @@ groma:
 description: Loopback-only accessible HTML settings panel and token endpoints
 ---
 
-Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings and serves static CSS/JS assets. Holds the actions of the pages, which Web UI Actions runs: turns the settings form into a change of only the edited settings and passes it to Settings, makes new tokens, starts and cancels the Wi-Fi transfer, opens the log folder, and shuts FlyClip down on POST /exit (asking first when confirm_exit is on).
+Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings and serves static CSS/JS assets. Holds the actions of the pages, which Web UI Actions runs: turns the settings form into a change of only the edited settings and passes it to Settings, makes new tokens, starts and cancels the Wi-Fi transfer, opens the log folder, and shuts FlyClip down on POST /exit (asking first when confirm_exit is on). Describes the window of the Wi-Fi transfer in one place (describePairing): the page template shows that description, and app.js gets the same one as JSON and builds no addresses itself.
 
 ## Relationships
 

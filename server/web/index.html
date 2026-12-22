@@ -79,11 +79,10 @@
         <section
           class="card card-plugin"
           aria-labelledby="plugin-heading"
-          data-lan-port="{{.SavedLANPort}}"
           data-selected-ip="{{.SelectedPluginIP}}"
-          data-pairing-active="{{if .Pairing.Active}}1{{else}}0{{end}}"
-          data-pairing-session-id="{{.Pairing.SessionID}}"
-          data-pairing-remaining="{{.Pairing.RemainingSeconds}}">
+          data-pairing-active="{{if .Pairing.Status.Active}}1{{else}}0{{end}}"
+          data-pairing-session-id="{{.Pairing.Status.SessionID}}"
+          data-pairing-remaining="{{.Pairing.Status.RemainingSeconds}}">
           <div class="section-head">
             <span class="section-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -132,7 +131,7 @@
                 <span>{{t "ui.plugin_download_pc"}}</span>
               </button>
 
-              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" formmethod="post" formaction="/pairing/start" name="csrf_token" value="{{.CSRFToken}}" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note"{{if .Pairing.Active}} hidden{{end}}>
+              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" formmethod="post" formaction="/pairing/start" name="csrf_token" value="{{.CSRFToken}}" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note"{{if .Pairing.Status.Active}} hidden{{end}}>
                 <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
                   <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
@@ -152,7 +151,7 @@
             The hidden #pairing-dialog-desc gives screen readers the address and the digit-by-digit
             code as the dialog description, so they are announced as soon as the dialog opens.
           -->
-          <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Active}}open{{end}}>
+          <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Status.Active}}open{{end}}>
             <h3 id="pairing-active-heading">{{t "ui.pairing_active_heading"}}</h3>
 
             <p id="pairing-steps" class="muted pairing-steps">{{t "ui.pairing_active_steps"}}</p>
@@ -181,7 +180,7 @@
               <div class="pairing-box">
                 <span id="pairing-pin-label" class="field-label">{{t "ui.pairing_pin_label"}}</span>
                 <div class="pairing-value-row">
-                  <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.PIN}}</code>
+                  <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.Status.PIN}}</code>
                   <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{t "ui.pairing_copy_pin_aria"}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -208,7 +207,7 @@
 
             <div class="pairing-meta">
               <span>{{t "ui.pairing_remaining_label"}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
-              <span>{{t "ui.pairing_attempts_label"}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
+              <span>{{t "ui.pairing_attempts_label"}}: <strong id="pairing-attempts">{{.Pairing.Status.AttemptsRemaining}}</strong></span>
             </div>
 
             <!-- While the modal dialog is open the rest of the page is inert, so messages go here. -->
