@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Changing the port no longer hangs FlyClip. Before, a phone that was connected at that moment could delay the saving, or stop it for good, and then FlyClip did not close either. Now the port changes at once, and an exchange that has already started still finishes.
 - FlyClip closes within 5 seconds, whatever the connected phones are doing.
 - After an unexpected network error FlyClip keeps accepting connections. Before, phones could not connect until you restarted it or changed the port. The error is in the activity log.
+- The activity log no longer reports a successful exchange when the answer could not be sent to the phone. It now has a warning about that instead. If you were sending text to the PC, the warning also says that the text is already in the PC clipboard.
 
 ## [0.2.0] - 2026-12-22
 

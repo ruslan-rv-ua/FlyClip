@@ -81,6 +81,11 @@ func dialPhone(t *testing.T, addr, token string) *testPhone {
 	if err != nil {
 		t.Fatalf("Dial %s: %v", addr, err)
 	}
+	return newTestPhone(t, conn, token)
+}
+
+func newTestPhone(t *testing.T, conn net.Conn, token string) *testPhone {
+	t.Helper()
 	t.Cleanup(func() { _ = conn.Close() })
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	fc, err := newFrameCipher(token)
@@ -93,9 +98,19 @@ func dialPhone(t *testing.T, addr, token string) *testPhone {
 // sendLine sends a ready line and returns the PC's answer as it came over the network.
 func (p *testPhone) sendLine(line string) string {
 	p.t.Helper()
+	p.write(line)
+	return p.readLine()
+}
+
+func (p *testPhone) write(line string) {
+	p.t.Helper()
 	if _, err := io.WriteString(p.conn, line+"\n"); err != nil {
 		p.t.Fatalf("WriteString: %v", err)
 	}
+}
+
+func (p *testPhone) readLine() string {
+	p.t.Helper()
 	answer, err := p.br.ReadString('\n')
 	if err != nil {
 		p.t.Fatalf("ReadString: %v", err)
@@ -107,7 +122,14 @@ func (p *testPhone) sendLine(line string) string {
 // unencrypted.
 func (p *testPhone) call(payload string) string {
 	p.t.Helper()
-	return p.open(p.sendLine(string(p.fc.seal([]byte(payload)))))
+	p.request(payload)
+	return p.open(p.readLine())
+}
+
+// request encrypts payload and sends it without waiting for the answer.
+func (p *testPhone) request(payload string) {
+	p.t.Helper()
+	p.write(string(p.fc.seal([]byte(payload))))
 }
 
 func (p *testPhone) open(answer string) string {
@@ -441,4 +463,120 @@ func TestLANServerConcurrentClients(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// TestLANServerLogsSuccessOnlyAfterTheAnswer connects the phone through net.Pipe. It has no buffer:
+// the PC is still sending until the phone has read the whole answer.
+func TestLANServerLogsSuccessOnlyAfterTheAnswer(t *testing.T) {
+	const (
+		token  = "SECRET-TOKEN-445566"
+		pcText = "SECRET-PC-TEXT"
+		sent   = "SECRET-PHONE-TEXT"
+	)
+	cases := []struct {
+		name          string
+		request       string // the last one of the exchange
+		success       string
+		failure       string
+		wantClipboard string
+	}{
+		{
+			name:          "ping",
+			request:       `{"op":"ping"}`,
+			success:       "[INFO] lan: client=pipe op=ping auth=ok result=ok",
+			failure:       "[WARN] lan: client=pipe op=ping auth=ok failed to send the answer: ",
+			wantClipboard: pcText,
+		},
+		{
+			name:          "get",
+			request:       `{"op":"get"}`,
+			success:       fmt.Sprintf("[INFO] lan: client=pipe op=get auth=ok type=text/plain bytes=%d result=ok", len(pcText)),
+			failure:       fmt.Sprintf("[WARN] lan: client=pipe op=get auth=ok type=text/plain bytes=%d failed to send the answer: ", len(pcText)),
+			wantClipboard: pcText,
+		},
+		{
+			name:          "set",
+			request:       fmt.Sprintf(`{"op":"set","text":%q}`, sent),
+			success:       fmt.Sprintf("[INFO] lan: client=pipe op=set auth=ok type=text/plain bytes=%d result=ok", len(sent)),
+			failure:       fmt.Sprintf("[WARN] lan: client=pipe op=set auth=ok type=text/plain bytes=%d the text is in the PC clipboard, but failed to send the answer: ", len(sent)),
+			wantClipboard: sent,
+		},
+	}
+	for _, tc := range cases {
+		// start runs the exchange up to its last request, which the PC has received but not answered.
+		start := func(t *testing.T) (p *testPhone, logged func() []string, finish func()) {
+			logger := NewActivityLogger(ActivityLoggerConfig{DataDir: t.TempDir(), IsVerbose: func() bool { return true }})
+			cb := &mockClipboard{text: pcText}
+			_, srv := startTestLANServer(t, LANServerConfig{
+				TokenProvider: func() string { return token },
+				Clipboard:     cb,
+				Logger:        logger,
+			})
+			phoneSide, pcSide := net.Pipe()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				srv.handleConn(pcSide)
+			}()
+
+			p = newTestPhone(t, phoneSide, token)
+			if tc.name != "ping" {
+				if answer := p.call(`{"op":"ping"}`); answer != `{"ok":true}` {
+					t.Fatalf("ping = %s", answer)
+				}
+			}
+			p.request(tc.request)
+
+			logged = func() []string {
+				t.Helper()
+				entries, err := logger.ReadEntries(0, false)
+				if err != nil {
+					t.Fatalf("ReadEntries: %v", err)
+				}
+				return entries
+			}
+			finish = func() {
+				t.Helper()
+				_ = phoneSide.Close()
+				within(t, 2*time.Second, "the exchange", func() { <-done })
+				if got, _ := cb.GetText(); got != tc.wantClipboard {
+					t.Errorf("PC clipboard = %q, want %q", got, tc.wantClipboard)
+				}
+				for _, entry := range logged() {
+					for _, secret := range []string{token, pcText, sent} {
+						if strings.Contains(entry, secret) {
+							t.Errorf("the log contains %q: %s", secret, entry)
+						}
+					}
+				}
+			}
+			return p, logged, finish
+		}
+
+		t.Run(tc.name+" answered", func(t *testing.T) {
+			p, logged, finish := start(t)
+			first := make([]byte, 1)
+			if _, err := p.conn.Read(first); err != nil { // not p.br: it would take the whole answer
+				t.Fatalf("Read: %v", err)
+			}
+			if entries := logged(); len(entries) != 0 {
+				t.Errorf("the log has entries before the answer is sent: %q", entries)
+			}
+			if answer := p.open(string(first) + p.readLine()); !strings.HasPrefix(answer, `{"ok":true`) {
+				t.Errorf("answer = %s", answer)
+			}
+			finish()
+			if entries := logged(); len(entries) != 1 || !strings.HasSuffix(entries[0], tc.success) {
+				t.Errorf("log = %q, want only %q", entries, tc.success)
+			}
+		})
+
+		t.Run(tc.name+" connection lost before the answer", func(t *testing.T) {
+			_, logged, finish := start(t)
+			finish()
+			if entries := logged(); len(entries) != 1 || !strings.Contains(entries[0], tc.failure) {
+				t.Errorf("log = %q, want only %q", entries, tc.failure)
+			}
+		})
+	}
 }

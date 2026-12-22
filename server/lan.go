@@ -288,10 +288,13 @@ func (s *LANServer) handleExchange(conn net.Conn, br *bufio.Reader, clientAddr s
 	}
 	if req.Op != "ping" {
 		s.logger.Warnf("lan: client=%s op=%s auth=ok rejected, an exchange starts with a ping", clientAddr, safeLANOpName(req.Op))
-		answer(conn, fc, lanResponse{Error: "bad_request"})
+		_ = answer(conn, fc, lanResponse{Error: "bad_request"})
 		return
 	}
-	answer(conn, fc, lanResponse{OK: true})
+	if err := answer(conn, fc, lanResponse{OK: true}); err != nil {
+		s.logger.Warnf("lan: client=%s op=ping auth=ok failed to send the answer: %v", clientAddr, err)
+		return
+	}
 
 	_ = conn.SetDeadline(time.Now().Add(s.connTimeout))
 	frame, err = readFrame(br, maxFrameSize(s.maxPayloadBytes))
@@ -303,9 +306,29 @@ func (s *LANServer) handleExchange(conn net.Conn, br *bufio.Reader, clientAddr s
 		s.rejectFrame(conn, clientAddr, err)
 		return
 	}
-	if req, ok = s.openRequest(conn, clientAddr, fc, frame); ok {
-		answer(conn, fc, s.runRequest(req, clientAddr))
+	if req, ok = s.openRequest(conn, clientAddr, fc, frame); !ok {
+		return
 	}
+	resp := s.runRequest(req, clientAddr)
+	err = answer(conn, fc, resp)
+	if resp.OK {
+		s.logExchange(req, resp, clientAddr, err)
+	}
+}
+
+// logExchange logs a get or set that was carried out. It is called after the answer, because without
+// the answer the phone shows an error; sendErr says why the answer could not be sent. No sendErr
+// means only that the answer was sent: FlyClip can't know whether the phone received it.
+func (s *LANServer) logExchange(req lanRequest, resp lanResponse, clientAddr string, sendErr error) {
+	text, done := resp.Text, ""
+	if req.Op == "set" {
+		text, done = req.Text, "the text is in the PC clipboard, but "
+	}
+	if sendErr != nil {
+		s.logger.Warnf("lan: client=%s op=%s auth=ok type=text/plain bytes=%d %sfailed to send the answer: %v", clientAddr, req.Op, len(*text), done, sendErr)
+		return
+	}
+	s.logger.Infof("lan: client=%s op=%s auth=ok type=text/plain bytes=%d result=ok", clientAddr, req.Op, len(*text))
 }
 
 // rejectFrame reports a frame that could not be read.
@@ -340,19 +363,20 @@ func (s *LANServer) openRequest(conn net.Conn, clientAddr string, fc *frameCiphe
 	}
 	if len(payload) > s.maxPayloadBytes {
 		s.logger.Warnf("lan: client=%s frame exceeded max size (%d bytes of data)", clientAddr, s.maxPayloadBytes)
-		answer(conn, fc, lanResponse{Error: "payload_too_large"})
+		_ = answer(conn, fc, lanResponse{Error: "payload_too_large"})
 		return req, false
 	}
 	if err := json.Unmarshal(payload, &req); err != nil {
 		// Never log the request or json error snippets that could echo sensitive input.
 		s.logger.Warnf("lan: client=%s malformed JSON request (bytes=%d)", clientAddr, len(payload))
-		answer(conn, fc, lanResponse{Error: "bad_request"})
+		_ = answer(conn, fc, lanResponse{Error: "bad_request"})
 		return req, false
 	}
 	return req, true
 }
 
-// runRequest carries out the get or set of an exchange.
+// runRequest carries out the get or set of an exchange. It logs only failures: a success is logged
+// after the answer.
 func (s *LANServer) runRequest(req lanRequest, clientAddr string) lanResponse {
 	switch req.Op {
 	case "get":
@@ -366,7 +390,6 @@ func (s *LANServer) runRequest(req lanRequest, clientAddr string) lanResponse {
 			s.logger.Warnf("lan: client=%s op=get auth=ok type=text/plain bytes=%d result=payload_too_large", clientAddr, len(text))
 			return lanResponse{Error: "payload_too_large"}
 		}
-		s.logger.Infof("lan: client=%s op=get auth=ok type=text/plain bytes=%d result=ok", clientAddr, len(text))
 		return resp
 	case "set":
 		if req.Text == nil {
@@ -378,7 +401,6 @@ func (s *LANServer) runRequest(req lanRequest, clientAddr string) lanResponse {
 			s.logger.Errorf("lan: client=%s op=set auth=ok type=text/plain bytes=%d clipboard write failed: %v", clientAddr, payloadBytes, err)
 			return lanResponse{Error: "clipboard_error"}
 		}
-		s.logger.Infof("lan: client=%s op=set auth=ok type=text/plain bytes=%d result=ok", clientAddr, payloadBytes)
 		return lanResponse{OK: true}
 	default:
 		s.logger.Warnf("lan: client=%s op=%s auth=ok unsupported operation", clientAddr, safeLANOpName(req.Op))
@@ -414,8 +436,8 @@ func encodeResponse(resp lanResponse) []byte {
 }
 
 // answer sends an encrypted response.
-func answer(w io.Writer, fc *frameCipher, resp lanResponse) {
-	_ = writeFrame(w, fc.seal(encodeResponse(resp)))
+func answer(w io.Writer, fc *frameCipher, resp lanResponse) error {
+	return writeFrame(w, fc.seal(encodeResponse(resp)))
 }
 
 // writePlainError answers a client whose request could not be decrypted, so there is no key to

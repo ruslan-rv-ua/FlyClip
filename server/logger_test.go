@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -169,7 +170,7 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 	})
 
 	cb := &mockClipboard{}
-	addr, _ := startTestLANServer(t, LANServerConfig{
+	addr, lan := startTestLANServer(t, LANServerConfig{
 		TokenProvider: func() string { return validToken },
 		Clipboard:     cb,
 		Logger:        logger,
@@ -251,6 +252,12 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 		t.Fatalf("valid PIN status = %d, want 200", recOK.Code)
 	}
 
+	// An exchange is logged after its answer, so let the server finish all of them first.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := lan.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
 	rawLogBytes, err := os.ReadFile(LogPath(dataDir))
 	if err != nil {
 		t.Fatalf("ReadFile(flyclip.log): %v", err)
