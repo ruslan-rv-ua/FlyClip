@@ -7,12 +7,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:58:10Z'
-updated_date: '2026-12-22T10:37:35Z'
+updated_date: '2026-12-22T11:06:03Z'
 field_updated_at:
   status: '2026-12-22T10:35:59.457Z'
   assignee: '2026-12-22T10:35:59.457Z'
   labels: '2026-12-22T08:58:34.877Z'
-  content: '2026-12-22T10:37:35.506Z'
+  content: '2026-12-22T11:06:03.266Z'
 labels:
   - web-ui
   - a11y
@@ -96,4 +96,6 @@ The warning stands above both plugin buttons and is part of their aria-described
 
 Checked: go vet ./... (also with the e2e tag), go test ./server/..., and the rendered page in a browser with test data at 1200 px (with an address) and 420 px (without one).
 Not done yet: e2e tests were not run (they need FlyClip closed and the real clipboard free) and the NVDA check.
+
+Update 2026-12-22: the e2e tests (go test -tags e2e ./e2e/) were run on commit 817bb17 and all passed. Only the NVDA check is left.
 <!-- SECTION:NOTES:END -->
