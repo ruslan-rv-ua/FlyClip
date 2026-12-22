@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T11:44:33Z'
-updated_date: '2026-12-22T12:34:48Z'
+updated_date: '2026-12-22T12:38:58Z'
 field_updated_at:
   status: '2026-12-22T12:24:48.763Z'
   assignee: '2026-12-22T12:24:48.763Z'
-  content: '2026-12-22T12:34:48.966Z'
+  content: '2026-12-22T12:38:58.997Z'
 labels:
   - web-ui
   - server
@@ -41,6 +41,7 @@ modified_files:
   - README.md
   - README.uk.md
   - CHANGELOG.md
+  - server/web/log.html
 priority: medium
 type: feature
 ordinal: 10500
@@ -111,4 +112,6 @@ workflow_history:
 Лишилося: перевірка з NVDA (критерій 5 і пункт 2 Definition of Done). Копія для перевірки: build\FlyClip-task20\FlyClip.exe.
 
 Рішення користувача (2026-12-22): кнопка має бути не в кінці сторінки, а під рукою. Перенесено в шапку, поруч із «Довідка» і «Журнал роботи» (третій Tab від початку); окремий розділ «Вихід із програми» прибрано, критерій 1 змінено. Нова копія для перевірки з NVDA: build\FlyClip-task20-v2\FlyClip.exe.
+
+На прохання користувача (2026-12-22) прибрано напис 127.0.0.1 зі сторінок налаштувань і журналу: він нічого не пояснював. Нова копія для перевірки з NVDA: build\FlyClip-task20-v3\FlyClip.exe.
 <!-- SECTION:NOTES:END -->

@@ -33,7 +33,6 @@
   --warn-border: #d97706;
   --warn-text: #92400e;
   --code-bg: #f1f5f9;
-  --dot-ok: #10b981;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -68,7 +67,6 @@
     --warn-border: #f59e0b;
     --warn-text: #fde68a;
     --code-bg: #0e1523;
-    --dot-ok: #34d399;
   }
 }
 
@@ -167,17 +165,6 @@ h1 {
   background: var(--accent-soft);
   border-color: transparent;
   color: var(--accent);
-}
-
-.pill-local {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
-.status-dot {
-  width: 0.48rem;
-  height: 0.48rem;
-  border-radius: 50%;
-  background: var(--dot-ok);
 }
 
 /* Status announcements — zero wasted vertical space when empty */
