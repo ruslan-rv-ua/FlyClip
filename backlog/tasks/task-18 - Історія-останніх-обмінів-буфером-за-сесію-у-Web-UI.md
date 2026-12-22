@@ -1,15 +1,19 @@
 ---
-id: DRAFT-5
+id: TASK-18
 title: Історія останніх обмінів буфером за сесію у Web UI
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
-updated_date: '2026-12-21T08:01:09Z'
+updated_date: '2026-12-22T09:12:44Z'
 labels:
   - web-ui
   - feature
   - v0.2
+milestone: m-1
 dependencies: []
+workflow_history:
+  - at: '2026-12-22T09:12:46Z'
+    status: To Do
 ---
 
 ## Description

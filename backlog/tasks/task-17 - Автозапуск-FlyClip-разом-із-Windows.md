@@ -1,17 +1,21 @@
 ---
-id: DRAFT-2
+id: TASK-17
 title: Автозапуск FlyClip разом із Windows
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
-updated_date: '2026-12-21T08:01:09Z'
+updated_date: '2026-12-22T09:12:42Z'
 labels:
   - server
   - windows
   - v0.2
+milestone: m-1
 dependencies: []
 decisions:
   - decision-6
+workflow_history:
+  - at: '2026-12-22T09:12:44Z'
+    status: To Do
 ---
 
 ## Description

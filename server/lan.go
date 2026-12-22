@@ -356,7 +356,7 @@ func tokensMatch(provided, expected string) bool {
 }
 
 // readFrame reads a single NDJSON line up to '\n' enforcing maxBytes.
-// Isolated as a seam for DRAFT-6 (AES-256-GCM framing in v0.2).
+// Isolated as a seam for TASK-19 (AES-256-GCM framing in v0.2).
 func readFrame(br *bufio.Reader, maxBytes int) ([]byte, error) {
 	// Allow up to maxBytes payload + "\r\n" (2 bytes).
 	limit := int64(maxBytes) + 2
@@ -390,7 +390,7 @@ func readFrame(br *bufio.Reader, maxBytes int) ([]byte, error) {
 }
 
 // writeFrame writes a single NDJSON payload terminated by '\n'.
-// Isolated as a seam for DRAFT-6 (AES-256-GCM framing in v0.2).
+// Isolated as a seam for TASK-19 (AES-256-GCM framing in v0.2).
 func writeFrame(w io.Writer, payload []byte) error {
 	buf := make([]byte, len(payload)+1)
 	copy(buf, payload)

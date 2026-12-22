@@ -322,7 +322,7 @@ local function read_connection_config()
 end
 
 ---------------------------------------------------------------------------------------------------
--- NDJSON framing seam (isolated for future AES-256-GCM framing in v0.2 / DRAFT-6)
+-- NDJSON framing seam (isolated for future AES-256-GCM framing in v0.2 / TASK-19)
 
 local function encode_frame(payload)
   local ok, encoded = pcall(json.encode, payload)
