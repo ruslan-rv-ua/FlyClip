@@ -296,6 +296,8 @@
 
           <form id="settings-form" method="post" action="/settings">
             <input type="hidden" id="csrf-token" name="csrf_token" value="{{.CSRFToken}}">
+            <!-- Enter in a field presses the first submit button of the form. Without this one it would be the token button. -->
+            <button type="submit" id="settings-default-btn" hidden>{{.T.Save}}</button>
 
             <div class="field-pair">
               <div class="field">

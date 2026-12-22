@@ -655,6 +655,30 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	}
 }
 
+// Enter in a form field presses the first submit button of the form, with and without JavaScript.
+// It must save the settings, not replace the access token.
+func TestWebUIEnterSavesSettings(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+	body := getWebUIPage(t, ui, "/")
+	_, form, found := strings.Cut(body, `<form id="settings-form" method="post" action="/settings">`)
+	if !found {
+		t.Fatal("settings form not found")
+	}
+	form, _, _ = strings.Cut(form, "</form>")
+	_, first, found := strings.Cut(form, `<button type="submit"`)
+	if !found {
+		t.Fatal("settings form has no submit button")
+	}
+	first, _, _ = strings.Cut(first, ">")
+	if strings.Contains(first, "formaction") {
+		t.Errorf("the first submit button sends the form elsewhere: %s", first)
+	}
+	// Hidden: no extra Tab stop and nothing new for screen readers.
+	if !strings.HasSuffix(first, " hidden") {
+		t.Errorf("the default submit button must be hidden: %s", first)
+	}
+}
+
 func TestWebUIPairingDialogMarkup(t *testing.T) {
 	ui, _ := newTestWebUI(t, "uk", nil)
 

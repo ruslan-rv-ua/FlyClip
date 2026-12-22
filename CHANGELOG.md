@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pressing Enter in the port or access token field of the settings page now saves the settings. Before, it put a new access token into the form and did not save the port.
+- Buttons on the settings and activity log pages keep the keyboard focus after you press them, so screen reader users no longer lose their place.
+- Tab and Shift+Tab now stay inside an open window (help, Wi-Fi transfer, exit) instead of moving to the browser toolbar.
+- The Wi-Fi transfer window can be closed when FlyClip has stopped running.
+
 ## [0.2.0] - 2026-12-22
 
 **Update the plugin on your phone together with FlyClip.** The exchange is now encrypted, so this version does not work with the plugin from FlyClip 0.1: the phone says "Invalid response from PC". After you update FlyClip on Windows:

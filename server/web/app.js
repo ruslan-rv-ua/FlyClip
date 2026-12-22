@@ -86,6 +86,49 @@
     });
   }
 
+  // A button that waits for an answer is only marked, not disabled: the browser takes the focus
+  // away from a disabled button, and screen reader users would lose their place on the page.
+  function isBusy(btn) {
+    return Boolean(btn && btn.classList.contains("is-busy"));
+  }
+
+  function setBusy(btn, busy) {
+    if (btn) btn.classList.toggle("is-busy", busy);
+  }
+
+  function openModalDialog() {
+    if (pairingDialogIsModal) return pairingDialog;
+    if (helpDialog && helpDialog.open && helpDialog.classList.contains("is-modal")) return helpDialog;
+    if (exitDialog && exitDialog.open) return exitDialog;
+    return null;
+  }
+
+  // showModal() blocks the page behind the dialog, but Tab still leaves for the browser's own
+  // toolbar after the last element. Keep it going round inside the dialog instead.
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
+    const dialog = openModalDialog();
+    if (!dialog) return;
+    const items = Array.from(
+      dialog.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]")
+    ).filter(function (el) {
+      return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0;
+    });
+    if (items.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const index = items.indexOf(document.activeElement);
+    const last = items.length - 1;
+    if (event.shiftKey && index <= 0) {
+      event.preventDefault();
+      items[last].focus();
+    } else if (!event.shiftKey && (index === -1 || index === last)) {
+      event.preventDefault();
+      items[0].focus();
+    }
+  });
+
   function flashCopiedButton(btn) {
     if (!btn) return;
     const prevTimer = copiedTimers.get(btn);
@@ -193,7 +236,8 @@
   if (regenerateBtn && tokenInput && csrfInput) {
     regenerateBtn.addEventListener("click", async function (event) {
       event.preventDefault();
-      regenerateBtn.disabled = true;
+      if (isBusy(regenerateBtn)) return;
+      setBusy(regenerateBtn, true);
       try {
         const resp = await fetch("/api/token/generate", {
           method: "POST",
@@ -213,7 +257,7 @@
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
-        regenerateBtn.disabled = false;
+        setBusy(regenerateBtn, false);
       }
     });
   }
@@ -221,7 +265,8 @@
   if (form && csrfInput) {
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (saveBtn) saveBtn.disabled = true;
+      if (isBusy(saveBtn)) return;
+      setBusy(saveBtn, true);
       try {
         const body = new URLSearchParams(new FormData(form));
         const resp = await fetch(form.action, {
@@ -267,7 +312,7 @@
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
-        if (saveBtn) saveBtn.disabled = false;
+        setBusy(saveBtn, false);
       }
     });
   }
@@ -490,6 +535,7 @@
     pairingCancelInFlight = true;
     let data = null;
     let failure = "";
+    let answered = false;
     try {
       const resp = await fetch("/api/pairing/cancel", {
         method: "POST",
@@ -498,6 +544,7 @@
           "X-CSRF-Token": csrfInput.value,
         },
       });
+      answered = true;
       data = await resp.json();
       if (!resp.ok || !data.ok) {
         failure = data.message || msg.requestFailed || "Error";
@@ -508,7 +555,7 @@
       pairingCancelInFlight = false;
     }
 
-    if (failure) {
+    if (failure && answered) {
       // The code may still work on the phone: keep the dialog open and show the error inside it.
       if (reopenOnFailure && watchedSessionID > 0) {
         openPairingDialog();
@@ -520,7 +567,8 @@
     if (pairingStartBtn) {
       pairingStartBtn.focus();
     }
-    announceStatus((data && data.message) || "", false);
+    // Without an answer FlyClip is not running any more, and the transfer ended with it.
+    announceStatus(failure || (data && data.message) || "", Boolean(failure));
   }
 
   async function pollPairingStatus() {
@@ -561,7 +609,8 @@
   if (pairingStartForm && csrfInput) {
     pairingStartForm.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (pairingStartBtn) pairingStartBtn.disabled = true;
+      if (isBusy(pairingStartBtn)) return;
+      setBusy(pairingStartBtn, true);
       try {
         const body = new URLSearchParams();
         body.set("csrf_token", csrfInput.value);
@@ -590,7 +639,7 @@
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
-        if (pairingStartBtn) pairingStartBtn.disabled = false;
+        setBusy(pairingStartBtn, false);
       }
     });
   }
@@ -622,6 +671,9 @@
   if (helpDialog && helpBtn && helpLink && helpCloseBtn && typeof helpDialog.showModal === "function") {
     helpDialog.close();
     helpDialog.classList.add("is-modal");
+    // Browsers make a scrolling box a Tab stop of its own. The arrow keys scroll the help from
+    // the close button as well, so one stop is enough.
+    helpDialog.tabIndex = -1;
     helpCloseBtn.hidden = false;
     helpLink.hidden = true;
     helpBtn.hidden = false;
@@ -686,8 +738,9 @@
 
   async function refreshLogView(announce) {
     if (!logFilterForm || !errorsOnlyCheckbox) return;
+    if (isBusy(logRefreshBtn)) return;
     const errorsOnly = errorsOnlyCheckbox.checked;
-    if (logRefreshBtn) logRefreshBtn.disabled = true;
+    setBusy(logRefreshBtn, true);
     try {
       const qs = errorsOnly ? "?errors=1" : "";
       const resp = await fetch("/api/log" + qs, {
@@ -737,7 +790,11 @@
     } catch (_) {
       announceStatus(msg.requestFailed || "Error", true);
     } finally {
-      if (logRefreshBtn) logRefreshBtn.disabled = false;
+      setBusy(logRefreshBtn, false);
+    }
+    // The filter was switched while the answer was on its way: show what is selected now.
+    if (errorsOnlyCheckbox.checked !== errorsOnly) {
+      refreshLogView(announce);
     }
   }
 
@@ -754,7 +811,8 @@
   if (openLogFolderForm && csrfInput) {
     openLogFolderForm.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (openLogFolderBtn) openLogFolderBtn.disabled = true;
+      if (isBusy(openLogFolderBtn)) return;
+      setBusy(openLogFolderBtn, true);
       try {
         const body = new URLSearchParams(new FormData(openLogFolderForm));
         const resp = await fetch(openLogFolderForm.action, {
@@ -775,7 +833,7 @@
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
-        if (openLogFolderBtn) openLogFolderBtn.disabled = false;
+        setBusy(openLogFolderBtn, false);
       }
     });
   }
