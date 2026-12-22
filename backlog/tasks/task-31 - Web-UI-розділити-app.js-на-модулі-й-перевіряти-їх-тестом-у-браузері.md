@@ -1,15 +1,15 @@
 ---
 id: TASK-31
 title: 'Web UI: розділити app.js на модулі й перевіряти їх тестом у браузері'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T18:23:34Z'
-updated_date: '2026-12-22T20:48:18Z'
+updated_date: '2026-12-22T20:51:33Z'
 field_updated_at:
-  status: '2026-12-22T20:38:01.004Z'
+  status: '2026-12-22T20:51:33.176Z'
   assignee: '2026-12-22T20:38:01.004Z'
-  content: '2026-12-22T20:48:18.228Z'
+  content: '2026-12-22T20:51:30.655Z'
 labels:
   - web-ui
   - a11y
@@ -44,6 +44,11 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T20:48:18Z'
     checked: {ac: [1, 2, 3, 4, 6], dod: [1]}
+  - at: '2026-12-22T20:51:30Z'
+    checked: {dod: [2]}
+  - at: '2026-12-22T20:51:33Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -81,7 +86,7 @@ workflow_history:
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [x] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
-- [ ] #2 З NVDA у звичайному браузері перевірено три вікна та повідомлення після натискання кнопок
+- [x] #2 З NVDA у звичайному браузері перевірено три вікна та повідомлення після натискання кнопок
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -107,4 +112,8 @@ workflow_history:
 Не перевірено: виконання на GitHub (критерій #5 тому не позначено) і NVDA (Definition of Done, пункт 2).
 CHANGELOG не змінено: для користувачів нічого помітного.
 Копія для NVDA: build\FlyClip-task31\FlyClip-task31.exe, http://127.0.0.1:18932/
+
+Перевірку з NVDA користувач провів 2026-12-22: усе добре.
+
+Критерій #5 лишено непозначеним за рішенням користувача (2026-12-22): на GitHub новий тест ще не запускався. Перевірити пробною збіркою, коли користувач вирішить готувати випуск v0.2.1: release.yml змінено, тож пробна збірка потрібна.
 <!-- SECTION:NOTES:END -->
