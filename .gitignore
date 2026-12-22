@@ -26,3 +26,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Groma write lock, present only while the map is being saved
+groma/.groma.lock
