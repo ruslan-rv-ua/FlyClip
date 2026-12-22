@@ -348,6 +348,30 @@ func TestLANServerErrorsLimitsAndTimeout(t *testing.T) {
 	}
 }
 
+// A phone may look for the answer only after the PC has closed the connection. If the PC has left a
+// part of the request unread by then, Windows drops the answer.
+func TestLANServerAnswersTooLargeRequestToSlowPhone(t *testing.T) {
+	addr, srv := startTestLANServer(t, LANServerConfig{
+		TokenProvider:   func() string { return "secret" },
+		Clipboard:       &mockClipboard{},
+		MaxPayloadBytes: 128,
+	})
+	p := dialPhone(t, addr, "secret")
+	if resp := p.call(`{"op":"ping"}`); resp != `{"ok":true}` {
+		t.Fatalf("ping = %s", resp)
+	}
+	p.request(fmt.Sprintf(`{"op":"set","text":%q}`, strings.Repeat("a", 5000)))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil { // waits until the connection is closed
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if resp := p.readLine(); resp != `{"ok":false,"error":"payload_too_large"}` {
+		t.Fatalf("too large set = %s, want payload_too_large", resp)
+	}
+}
+
 func TestLANServerGivesEachStepItsOwnTime(t *testing.T) {
 	addr, _ := startTestLANServer(t, LANServerConfig{
 		TokenProvider: func() string { return "secret" },

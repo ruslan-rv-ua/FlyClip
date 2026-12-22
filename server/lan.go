@@ -453,6 +453,11 @@ func readFrame(br *bufio.Reader, maxBytes int) ([]byte, error) {
 		chunk, err := br.ReadSlice('\n')
 		line = append(line, chunk...)
 		if len(line) > maxBytes+len("\r\n") {
+			// Read the rest of the line too: Windows resets a connection that is closed with unread
+			// data in it, and then the phone may lose the answer.
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
 			return nil, errPayloadTooLarge
 		}
 		if err == nil {
