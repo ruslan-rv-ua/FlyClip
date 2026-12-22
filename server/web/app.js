@@ -11,7 +11,6 @@
   const regenerateBtn = document.getElementById("regenerate-token-btn");
   const csrfInput = document.getElementById("csrf-token");
   const saveBtn = document.getElementById("save-btn");
-  const startWithWindows = document.getElementById("start-with-windows");
 
   const pluginCard = document.querySelector(".card-plugin");
   const pluginIPSelect = document.getElementById("plugin-ip");
@@ -342,6 +341,30 @@
     });
   }
 
+  // Shows the settings in use: some may have been changed in another tab or in Windows. The hidden
+  // was_ fields get the same values, so the next save again sends only what the user changes.
+  function showSettings(settings) {
+    Object.keys(settings).forEach(function (name) {
+      const field = form.elements[name];
+      const was = form.elements["was_" + name];
+      if (!field || !was) return;
+      const value = settings[name];
+      if (field.type === "checkbox") {
+        field.checked = value;
+        was.value = value ? field.value : "";
+        return;
+      }
+      if (field.value !== value) field.value = value;
+      was.value = value;
+    });
+    updateShortTokenWarning();
+    setLANPort(settings.lan_port);
+    updateSelectedPluginIPUI();
+    if (exitForm) {
+      exitForm.setAttribute("data-confirm", settings.confirm_exit ? "1" : "0");
+    }
+  }
+
   if (form && csrfInput) {
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
@@ -365,20 +388,7 @@
           if (!showFieldError(data.field, text)) announceStatus(text, true);
           return;
         }
-        if (data.config && tokenInput) {
-          tokenInput.value = data.config.token;
-          updateShortTokenWarning();
-        }
-        if (data.config && data.config.lan_port) {
-          setLANPort(data.config.lan_port);
-          updateSelectedPluginIPUI();
-        }
-        if (data.config && exitForm) {
-          exitForm.setAttribute("data-confirm", data.config.confirm_exit ? "1" : "0");
-        }
-        if (startWithWindows) {
-          startWithWindows.checked = Boolean(data.autostart_on);
-        }
+        showSettings(data.settings);
         if (data.pairing_closed) {
           hidePairing();
         }

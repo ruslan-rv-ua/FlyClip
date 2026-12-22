@@ -6,7 +6,7 @@ groma:
   id: update-settings-and-rebind-lan-port
 ---
 
-Opens the 127.0.0.1 settings panel, detects active LAN IPv4 addresses, submits a CSRF-protected settings change, atomically binds any new LAN port before persisting config.json, and refreshes tray labels when language changes.
+Opens the 127.0.0.1 settings panel, detects active LAN IPv4 addresses, submits a CSRF-protected change of the settings that the user has edited, opens a new LAN port before persisting config.json, and refreshes tray labels when the language changes.
 
 ## Steps
 
@@ -17,6 +17,7 @@ Opens the 127.0.0.1 settings panel, detects active LAN IPv4 addresses, submits a
 | [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | [LAN Network Info](../systems/flyclip/containers/server/components/network-info.md "network-info") | Detect primary and secondary LAN IPv4 addresses |
 | [User](../actors/user.md "user") | [Web UI Browser Script](../systems/flyclip/containers/server/components/webui-client.md "webui-client") | Edit LAN port, token, or language and submit form |
 | [Web UI Browser Script](../systems/flyclip/containers/server/components/webui-client.md "webui-client") | [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | Post CSRF-protected settings update over Fetch |
-| [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | [LAN TCP Server](../systems/flyclip/containers/server/components/lan-server.md "lan-server") | Atomically bind new LAN port before swapping listener |
-| [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | [Configuration Store](../systems/flyclip/containers/server/components/config-store.md "config-store") | Atomically persist updated data\config.json |
-| [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | [Windows System Tray](../systems/flyclip/containers/server/components/system-tray.md "system-tray") | Refresh tray tooltip if interface language changed |
+| [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server") | [Settings](../systems/flyclip/containers/server/components/settings.md "settings") | Pass on only the settings changed on this page |
+| [Settings](../systems/flyclip/containers/server/components/settings.md "settings") | [LAN TCP Server](../systems/flyclip/containers/server/components/lan-server.md "lan-server") | Open the new LAN port, if it has changed |
+| [Settings](../systems/flyclip/containers/server/components/settings.md "settings") | [Configuration Store](../systems/flyclip/containers/server/components/config-store.md "config-store") | Atomically persist updated data\config.json |
+| [Settings](../systems/flyclip/containers/server/components/settings.md "settings") | [Windows System Tray](../systems/flyclip/containers/server/components/system-tray.md "system-tray") | Refresh tray tooltip if interface language changed |

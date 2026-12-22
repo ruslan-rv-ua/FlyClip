@@ -28,29 +28,6 @@ const (
 //go:embed web/*
 var embeddedWebFS embed.FS
 
-// LANPortSwitcher abstracts hot-rebinding of the LAN TCP listener for WebUIServer.
-type LANPortSwitcher interface {
-	SwitchPort(newPort int, commitFn func() error) (rebound bool, err error)
-}
-
-// AutostartSwitch abstracts the "start with Windows" entry for WebUIServer.
-type AutostartSwitch interface {
-	Enabled() (bool, error)
-	SetEnabled(on bool) error
-}
-
-// noAutostart stands in when WebUIConfig has no AutostartSwitch, so nothing reaches the registry.
-type noAutostart struct{}
-
-func (noAutostart) Enabled() (bool, error) { return false, nil }
-
-func (noAutostart) SetEnabled(on bool) error {
-	if on {
-		return errors.New("autostart is not available")
-	}
-	return nil
-}
-
 // WebUIConfig configures the localhost-only settings Web UI server.
 type WebUIConfig struct {
 	Store             *ConfigStore
@@ -70,25 +47,23 @@ type WebUIConfig struct {
 
 // WebUIServer serves the semantic HTML settings panel strictly on 127.0.0.1:<uiPort>.
 type WebUIServer struct {
-	store             *ConfigStore
-	localizer         *Localizer
-	lanSwitcher       LANPortSwitcher
-	pairing           *PairingService
-	logger            *ActivityLogger
-	version           string
-	maxLogLines       int
-	detectNetwork     func() LANNetworkInfo
-	openFolder        func(dir string) error
-	onLanguageChanged func()
-	onExit            func()
-	autostart         AutostartSwitch
-	csrfToken         string
-	tmpl              *template.Template
-	logTmpl           *template.Template
-	exitTmpl          *template.Template
-	mux               *http.ServeMux
-	httpServer        *http.Server
-	addr              string
+	store         *ConfigStore
+	localizer     *Localizer
+	settings      *Settings
+	pairing       *PairingService
+	logger        *ActivityLogger
+	version       string
+	maxLogLines   int
+	detectNetwork func() LANNetworkInfo
+	openFolder    func(dir string) error
+	onExit        func()
+	csrfToken     string
+	tmpl          *template.Template
+	logTmpl       *template.Template
+	exitTmpl      *template.Template
+	mux           *http.ServeMux
+	httpServer    *http.Server
+	addr          string
 }
 
 type otherIPView struct {
@@ -292,14 +267,15 @@ func (s *WebUIServer) translateHelp(langPref string, blocks []helpBlock) []helpB
 	return out
 }
 
+// webUIFormView holds the values of the settings form. The JSON names are the names of the fields.
 type webUIFormView struct {
-	LANPort          string
-	Token            string
-	StartWithWindows bool
-	OpenUIOnStart    bool
-	VerboseLog       bool
-	ConfirmExit      bool
-	Language         string
+	LANPort          string `json:"lan_port"`
+	Token            string `json:"token"`
+	StartWithWindows bool   `json:"start_with_windows"` // the real state in Windows
+	OpenUIOnStart    bool   `json:"open_ui_on_start"`
+	VerboseLog       bool   `json:"verbose_log"`
+	ConfirmExit      bool   `json:"confirm_exit"`
+	Language         string `json:"language"` // as the list of languages shows it
 }
 
 type webUIPageData struct {
@@ -315,6 +291,7 @@ type webUIPageData struct {
 	SavedConfirmExit   bool
 	Pairing            pairingView
 	Form               webUIFormView
+	Saved              webUIFormView // what is in use; the form differs from it after "Regenerate token"
 	ShortToken         bool
 	Languages          []LocaleInfo
 	FlashMessage       string
@@ -399,15 +376,13 @@ type logAPIResponse struct {
 }
 
 type settingsAPIResponse struct {
-	OK            bool    `json:"ok"`
-	Message       string  `json:"message"`
-	Field         string  `json:"field,omitempty"` // the form field an error is about
-	Reload        bool    `json:"reload,omitempty"`
-	PairingClosed bool    `json:"pairing_closed,omitempty"`
-	Config        *Config `json:"config,omitempty"`
-	// AutostartOn is the real state in Windows after the save.
-	AutostartOn     bool `json:"autostart_on"`
-	AutostartFailed bool `json:"autostart_failed,omitempty"`
+	OK              bool           `json:"ok"`
+	Message         string         `json:"message"`
+	Field           string         `json:"field,omitempty"` // the form field an error is about
+	Reload          bool           `json:"reload,omitempty"`
+	PairingClosed   bool           `json:"pairing_closed,omitempty"`
+	Settings        *webUIFormView `json:"settings,omitempty"` // all settings in use after the save
+	AutostartFailed bool           `json:"autostart_failed,omitempty"`
 }
 
 type pairingAPIResponse struct {
@@ -497,23 +472,29 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	}
 
 	s := &WebUIServer{
-		store:             cfg.Store,
-		localizer:         cfg.Localizer,
-		lanSwitcher:       cfg.LANSwitcher,
-		pairing:           pairing,
-		logger:            logger,
-		version:           ver,
-		maxLogLines:       maxLogLines,
-		detectNetwork:     detectNet,
-		openFolder:        openFolder,
-		onLanguageChanged: cfg.OnLanguageChanged,
-		onExit:            cfg.OnExit,
-		autostart:         autostart,
-		csrfToken:         csrfToken,
-		tmpl:              tmpl,
-		logTmpl:           logTmpl,
-		exitTmpl:          exitTmpl,
-		mux:               http.NewServeMux(),
+		store:     cfg.Store,
+		localizer: cfg.Localizer,
+		settings: &Settings{
+			store:             cfg.Store,
+			languages:         cfg.Localizer,
+			lan:               cfg.LANSwitcher,
+			autostart:         autostart,
+			pairing:           pairing,
+			onLanguageChanged: cfg.OnLanguageChanged,
+			logger:            logger,
+		},
+		pairing:       pairing,
+		logger:        logger,
+		version:       ver,
+		maxLogLines:   maxLogLines,
+		detectNetwork: detectNet,
+		openFolder:    openFolder,
+		onExit:        cfg.OnExit,
+		csrfToken:     csrfToken,
+		tmpl:          tmpl,
+		logTmpl:       logTmpl,
+		exitTmpl:      exitTmpl,
+		mux:           http.NewServeMux(),
 	}
 
 	staticSub, err := fs.Sub(embeddedWebFS, "web")
@@ -617,16 +598,8 @@ func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 		isErr = true
 	}
 
-	form := webUIFormView{
-		LANPort:          strconv.Itoa(cfg.LANPort),
-		Token:            cfg.Token,
-		StartWithWindows: s.autostartEnabled(),
-		OpenUIOnStart:    cfg.OpenUIOnStart,
-		VerboseLog:       cfg.VerboseLog,
-		ConfirmExit:      cfg.ConfirmExit,
-		Language:         cfg.Language,
-	}
-	s.renderIndex(w, http.StatusOK, cfg.Language, form, selectedIP, flashMsg, isErr)
+	saved := s.formView(cfg)
+	s.renderIndex(w, http.StatusOK, cfg.Language, saved, saved, selectedIP, flashMsg, isErr)
 }
 
 func (s *WebUIServer) handleDownloadPlugin(w http.ResponseWriter, r *http.Request) {
@@ -845,38 +818,116 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 		http.Error(w, s.localizer.T(cfg.Language, "ui.err_csrf"), http.StatusForbidden)
 		return
 	}
+	saved := s.formView(cfg)
 	newToken, err := GenerateToken()
 	if err != nil {
-		s.renderIndex(w, http.StatusInternalServerError, cfg.Language, webUIFormView{
-			LANPort:          strconv.Itoa(cfg.LANPort),
-			Token:            cfg.Token,
-			StartWithWindows: s.autostartEnabled(),
-			OpenUIOnStart:    cfg.OpenUIOnStart,
-			VerboseLog:       cfg.VerboseLog,
-			ConfirmExit:      cfg.ConfirmExit,
-			Language:         cfg.Language,
-		}, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
+		s.renderIndex(w, http.StatusInternalServerError, cfg.Language, saved, saved, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
 		return
 	}
 
-	lanPortStr := strings.TrimSpace(r.FormValue("lan_port"))
-	if lanPortStr == "" {
-		lanPortStr = strconv.Itoa(cfg.LANPort)
+	form := saved
+	form.keepEdits(r.PostForm)
+	form.Token = newToken
+	s.renderIndex(w, http.StatusOK, cfg.Language, saved, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
+}
+
+// formView returns the settings in use as the form shows them.
+func (s *WebUIServer) formView(cfg Config) webUIFormView {
+	return webUIFormView{
+		LANPort:          strconv.Itoa(cfg.LANPort),
+		Token:            cfg.Token,
+		StartWithWindows: s.settings.AutostartOn(),
+		OpenUIOnStart:    cfg.OpenUIOnStart,
+		VerboseLog:       cfg.VerboseLog,
+		ConfirmExit:      cfg.ConfirmExit,
+		Language:         s.listedLanguage(cfg.Language),
 	}
-	langPref := strings.TrimSpace(r.FormValue("language"))
-	if !s.localizer.IsValidPreference(langPref) {
-		langPref = cfg.Language
+}
+
+// listedLanguage returns the entry of the list of languages that is shown for a saved language. The
+// list has no entry for an unknown one, written into config.json by hand, and then shows its first.
+func (s *WebUIServer) listedLanguage(saved string) string {
+	if !s.localizer.IsValidPreference(saved) {
+		return ""
 	}
-	form := webUIFormView{
-		LANPort:          lanPortStr,
-		Token:            newToken,
-		StartWithWindows: r.FormValue("start_with_windows") != "",
-		OpenUIOnStart:    r.FormValue("open_ui_on_start") != "",
-		VerboseLog:       r.FormValue("verbose_log") != "",
-		ConfirmExit:      r.FormValue("confirm_exit") != "",
-		Language:         langPref,
+	return NormalizeLocale(saved)
+}
+
+// editedField returns the value of a field of the settings form, "" for an unticked checkbox, and
+// whether the user changed it. The page may be old, and the settings may have been changed since in
+// another tab or in Windows. So the form also sends the value that each field had at first, in a
+// hidden field with the prefix was_. Without that one, a field counts as changed if it is sent.
+func editedField(form url.Values, name string) (value string, edited bool) {
+	value = strings.TrimSpace(form.Get(name))
+	if !form.Has("was_" + name) {
+		return value, form.Has(name)
 	}
-	s.renderIndex(w, http.StatusOK, cfg.Language, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
+	return value, value != strings.TrimSpace(form.Get("was_"+name))
+}
+
+// settingsChange returns what the user changed in the form.
+func settingsChange(form url.Values) SettingsChange {
+	text := func(name string) *string {
+		if value, edited := editedField(form, name); edited {
+			return &value
+		}
+		return nil
+	}
+	checkbox := func(name string) *bool {
+		if value, edited := editedField(form, name); edited {
+			return new(value != "")
+		}
+		return nil
+	}
+	change := SettingsChange{
+		Token:            text("token"),
+		Language:         text("language"),
+		StartWithWindows: checkbox("start_with_windows"),
+		OpenUIOnStart:    checkbox("open_ui_on_start"),
+		VerboseLog:       checkbox("verbose_log"),
+		ConfirmExit:      checkbox("confirm_exit"),
+	}
+	if port := text("lan_port"); port != nil {
+		number, err := strconv.Atoi(*port)
+		if err != nil {
+			number = 0 // not a port either, so it is rejected like any other wrong number
+		}
+		change.LANPort = &number
+	}
+	return change
+}
+
+// keepEdits puts what the user changed in the form, right or wrong, over the settings in use.
+func (v *webUIFormView) keepEdits(form url.Values) {
+	change := settingsChange(form)
+	if port, edited := editedField(form, "lan_port"); edited {
+		v.LANPort = port
+	}
+	setIfGiven(&v.Token, change.Token)
+	setIfGiven(&v.Language, change.Language)
+	setIfGiven(&v.StartWithWindows, change.StartWithWindows)
+	setIfGiven(&v.OpenUIOnStart, change.OpenUIOnStart)
+	setIfGiven(&v.VerboseLog, change.VerboseLog)
+	setIfGiven(&v.ConfirmExit, change.ConfirmExit)
+}
+
+// settingsError explains why the settings were not saved: the answer, the form field it is about, if
+// any, and the text for the user.
+func (s *WebUIServer) settingsError(err error, change SettingsChange, cur Config) (statusCode int, field, message string) {
+	switch {
+	case errors.Is(err, ErrPortOutOfRange):
+		return http.StatusBadRequest, "lan_port", s.localizer.T(cur.Language, "ui.err_invalid_port")
+	case errors.Is(err, ErrPortsEqual):
+		return http.StatusBadRequest, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_equals_ui", cur.UIPort)
+	case errors.Is(err, ErrLANPortBind):
+		return http.StatusConflict, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_busy", *change.LANPort)
+	case errors.Is(err, ErrEmptyToken):
+		return http.StatusBadRequest, "token", s.localizer.T(cur.Language, "ui.err_empty_token")
+	case errors.Is(err, ErrUnknownLanguage):
+		return http.StatusBadRequest, "", s.localizer.T(cur.Language, "ui.err_invalid_language")
+	default:
+		return http.StatusInternalServerError, "", s.localizer.T(cur.Language, "ui.err_save_failed")
+	}
 }
 
 func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
@@ -893,139 +944,51 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	rawPort := strings.TrimSpace(r.FormValue("lan_port"))
-	newPort, err := strconv.Atoi(rawPort)
-	if err != nil || newPort < 1 || newPort > 65535 {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "lan_port", s.localizer.T(cur.Language, "ui.err_invalid_port"))
-		return
-	}
-	if newPort == cur.UIPort {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_equals_ui", cur.UIPort))
+	change := settingsChange(r.PostForm)
+	result, err := s.settings.Change(change)
+	if err != nil {
+		statusCode, field, message := s.settingsError(err, change, cur)
+		s.respondSettingsError(w, r, wantsJSON, statusCode, field, message)
 		return
 	}
 
-	newToken := strings.TrimSpace(r.FormValue("token"))
-	if newToken == "" {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "token", s.localizer.T(cur.Language, "ui.err_empty_token"))
-		return
+	lang := result.Config.Language
+	message := s.localizer.T(lang, "ui.msg_saved")
+	if result.PortChanged {
+		message = s.localizer.Tf(lang, "ui.msg_saved_rebound", result.Config.LANPort)
 	}
-
-	newLang := NormalizeLocale(r.FormValue("language"))
-	if !s.localizer.IsValidPreference(newLang) {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "", s.localizer.T(cur.Language, "ui.err_invalid_language"))
-		return
+	if result.PairingClosed {
+		message += " " + s.localizer.T(lang, "ui.msg_pairing_closed_by_config")
 	}
-
-	startWithWindows := r.FormValue("start_with_windows") != ""
-	openUIOnStart := r.FormValue("open_ui_on_start") != ""
-	verboseLog := r.FormValue("verbose_log") != ""
-	confirmExit := r.FormValue("confirm_exit") != ""
-	oldResolvedLang := s.localizer.Resolve(cur.Language)
-	newResolvedLang := s.localizer.Resolve(newLang)
-
-	var updated Config
-	rebound, switchErr := s.lanSwitcher.SwitchPort(newPort, func() error {
-		var saveErr error
-		updated, saveErr = s.store.Update(func(c *Config) error {
-			c.LANPort = newPort
-			c.Token = newToken
-			c.StartWithWindows = startWithWindows
-			c.OpenUIOnStart = openUIOnStart
-			c.VerboseLog = verboseLog
-			c.ConfirmExit = confirmExit
-			c.Language = newLang
-			return nil
-		})
-		return saveErr
-	})
-	if switchErr != nil {
-		s.logger.Errorf("settings: save or port switch failed (lan_port=%d): %v", newPort, switchErr)
-		if errors.Is(switchErr, ErrLANPortBind) {
-			s.respondSettingsError(w, r, wantsJSON, http.StatusConflict, "lan_port", s.localizer.Tf(cur.Language, "ui.err_port_busy", newPort))
-			return
-		}
-		s.respondSettingsError(w, r, wantsJSON, http.StatusInternalServerError, "", s.localizer.T(cur.Language, "ui.err_save_failed"))
-		return
-	}
-
-	if !cur.VerboseLog && updated.VerboseLog {
-		s.logger.Infof("settings: verbose diagnostic logging enabled")
-	} else if cur.VerboseLog && !updated.VerboseLog {
-		s.logger.InfoAlwaysf("settings: verbose diagnostic logging disabled")
-	}
-	s.logger.Infof(
-		"settings: saved (lan_port=%d, rebound=%t, token_changed=%t, start_with_windows=%t, open_ui_on_start=%t, verbose_log=%t, confirm_exit=%t, language=%q)",
-		updated.LANPort,
-		rebound,
-		cur.Token != updated.Token,
-		updated.StartWithWindows,
-		updated.OpenUIOnStart,
-		updated.VerboseLog,
-		updated.ConfirmExit,
-		updated.Language,
-	)
-
-	autostartErr := s.autostart.SetEnabled(startWithWindows)
-	if autostartErr != nil {
-		s.logger.Errorf("settings: failed to change autostart (on=%t): %v", startWithWindows, autostartErr)
-	}
-
-	langChanged := cur.Language != updated.Language || oldResolvedLang != newResolvedLang
-	if langChanged && s.onLanguageChanged != nil {
-		s.onLanguageChanged()
-	}
-
-	pairingClosed := false
-	if (cur.LANPort != updated.LANPort || cur.Token != updated.Token) && s.pairing != nil {
-		pairingClosed = s.pairing.CancelForConfigChange()
-	}
-
-	msgKey := "ui.msg_saved"
-	var successMsg string
-	if rebound {
-		successMsg = s.localizer.Tf(updated.Language, "ui.msg_saved_rebound", updated.LANPort)
-	} else {
-		successMsg = s.localizer.T(updated.Language, msgKey)
-	}
-	if pairingClosed {
-		successMsg = successMsg + " " + s.localizer.T(updated.Language, "ui.msg_pairing_closed_by_config")
-	}
-
-	if autostartErr != nil {
-		key := "ui.err_autostart"
-		if errors.Is(autostartErr, errAutostartPathTooLong) {
-			key = "ui.err_autostart_path"
-		}
-		successMsg = successMsg + " " + s.localizer.T(updated.Language, key)
+	if errors.Is(result.AutostartErr, errAutostartPathTooLong) {
+		message += " " + s.localizer.T(lang, "ui.err_autostart_path")
+	} else if result.AutostartErr != nil {
+		message += " " + s.localizer.T(lang, "ui.err_autostart")
 	}
 
 	if wantsJSON {
+		// The page is in the language it was loaded with, which another tab may have changed since.
+		pageLang := s.listedLanguage(cur.Language)
+		if r.PostForm.Has("was_language") {
+			pageLang = r.PostForm.Get("was_language")
+		}
+		settings := s.formView(result.Config)
 		writeJSONResponse(w, http.StatusOK, settingsAPIResponse{
 			OK:              true,
-			Message:         successMsg,
-			Reload:          oldResolvedLang != newResolvedLang,
-			PairingClosed:   pairingClosed,
-			Config:          &updated,
-			AutostartOn:     s.autostartEnabled(),
-			AutostartFailed: autostartErr != nil,
+			Message:         message,
+			Reload:          s.localizer.Resolve(pageLang) != s.localizer.Resolve(settings.Language),
+			PairingClosed:   result.PairingClosed,
+			Settings:        &settings,
+			AutostartFailed: result.AutostartErr != nil,
 		})
 		return
 	}
 
 	param := "status"
-	if autostartErr != nil {
+	if result.AutostartErr != nil {
 		param = "error"
 	}
-	http.Redirect(w, r, "/?"+param+"="+url.QueryEscape(successMsg), http.StatusSeeOther)
-}
-
-// autostartEnabled reads the state from Windows each time: the user can also change it there.
-func (s *WebUIServer) autostartEnabled() bool {
-	on, err := s.autostart.Enabled()
-	if err != nil {
-		s.logger.Errorf("webui: failed to read the autostart state: %v", err)
-	}
-	return on
+	http.Redirect(w, r, "/?"+param+"="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
 func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Request, wantsJSON bool, statusCode int, field, message string) {
@@ -1040,7 +1003,7 @@ func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Reques
 	http.Redirect(w, r, "/?error="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
-func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPref string, form webUIFormView, requestedIP, flashMsg string, flashIsError bool) {
+func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPref string, saved, form webUIFormView, requestedIP, flashMsg string, flashIsError bool) {
 	resolvedLang := s.localizer.Resolve(langPref)
 	netInfo := s.detectNetwork()
 	savedCfg := s.store.Get()
@@ -1159,6 +1122,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		SavedConfirmExit:   savedCfg.ConfirmExit,
 		Pairing:            pView,
 		Form:               form,
+		Saved:              saved,
 		ShortToken:         isShortToken(form.Token),
 		Languages:          s.localizer.Languages(),
 		FlashMessage:       flashMsg,

@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Changing the port no longer hangs FlyClip. Before, a phone that was connected at that moment could delay the saving, or stop it for good, and then FlyClip did not close either. Now the port changes at once, and an exchange that has already started still finishes.
 - FlyClip closes within 5 seconds, whatever the connected phones are doing.
 - After an unexpected network error FlyClip keeps accepting connections. Before, phones could not connect until you restarted it or changed the port. The error is in the activity log.
+- Saving in a settings page that was opened earlier no longer brings back the old access token, port, and other settings that you have changed since then in another tab. Only what you change in that tab is saved, and afterwards it shows the settings that are really in use.
+- Saving other settings no longer turns **Start FlyClip with Windows** on again after you have turned it off in Task Manager or Windows Settings.
+- An access token written into `config.json` by hand with spaces around it now works. Before, the phone could not connect until you saved the settings on the settings page.
 
 ## [0.2.0] - 2026-12-22
 

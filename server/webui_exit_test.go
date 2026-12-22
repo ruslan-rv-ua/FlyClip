@@ -93,10 +93,8 @@ func TestWebUIConfirmExitSetting(t *testing.T) {
 		t.Fatal("the confirmation must be on by default")
 	}
 
-	form := url.Values{"csrf_token": {ui.CSRFToken()}, "lan_port": {"8765"}, "token": {"some-token"}, "language": {"en"}}
-	if rec := postWebUIForm(ui, "/settings", form); rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /settings status = %d, want 303", rec.Code)
-	}
+	tab := openTab(t, ui).untick("confirm_exit")
+	tab.mustSave()
 	if store.Get().ConfirmExit {
 		t.Fatal("clearing the checkbox did not turn the confirmation off")
 	}
@@ -105,12 +103,12 @@ func TestWebUIConfirmExitSetting(t *testing.T) {
 		t.Fatal("the page does not show that the confirmation is off")
 	}
 
-	form.Set("confirm_exit", "1")
+	tab.set("confirm_exit", "1")
 	// A new token without JavaScript re-renders the form and must keep the unsaved checkbox.
-	if rec := postWebUIForm(ui, "/token/preview", form); !checked(rec.Body.String()) || !strings.Contains(rec.Body.String(), `data-confirm="0"`) {
+	if rec := postWebUIForm(ui, "/token/preview", tab.form); !checked(rec.Body.String()) || !strings.Contains(rec.Body.String(), `data-confirm="0"`) {
 		t.Fatal("the token preview lost the checkbox or took it for the saved setting")
 	}
-	postWebUIForm(ui, "/settings", form)
+	tab.mustSave()
 	if !store.Get().ConfirmExit {
 		t.Fatal("ticking the checkbox did not turn the confirmation on")
 	}

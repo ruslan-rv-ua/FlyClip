@@ -669,7 +669,7 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 func TestWebUIEnterSavesSettings(t *testing.T) {
 	ui, _ := newTestWebUI(t, "uk", nil)
 	body := getWebUIPage(t, ui, "/")
-	_, form, found := strings.Cut(body, `<form id="settings-form" method="post" action="/settings">`)
+	_, form, found := strings.Cut(body, `<form id="settings-form" method="post" action="/settings"`)
 	if !found {
 		t.Fatal("settings form not found")
 	}

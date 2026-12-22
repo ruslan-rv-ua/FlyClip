@@ -80,7 +80,7 @@ func ReadExistingUIPort(dataDir string) int {
 	if err := json.Unmarshal(raw, &partial); err != nil {
 		return DefaultUIPort
 	}
-	if partial.UIPort < 1 || partial.UIPort > 65535 {
+	if !validPort(partial.UIPort) {
 		return DefaultUIPort
 	}
 	return partial.UIPort
