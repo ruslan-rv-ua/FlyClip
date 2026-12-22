@@ -12,7 +12,7 @@ import (
 
 func pingLAN(t *testing.T, addr, token string) lanResponse {
 	t.Helper()
-	raw := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"ping","token":%q}`+"\n", token))
+	raw := lanPing(t, addr, token)
 	var resp lanResponse
 	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
 		t.Fatalf("unmarshal ping response %q: %v", raw, err)

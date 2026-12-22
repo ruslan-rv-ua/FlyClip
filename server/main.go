@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -19,6 +20,8 @@ var version = "dev"
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --file-version $FLYCLIP_VERSION --product-version $FLYCLIP_VERSION
 
 func main() {
+	silent := slices.Contains(os.Args[1:], silentFlag)
+
 	loc, locErr := NewDefaultLocalizer()
 	if locErr != nil {
 		ShowErrorDialog("FlyClip — Startup Error", fmt.Sprintf("Failed to load embedded locales:\n%v", locErr))
@@ -55,6 +58,9 @@ func main() {
 		fatalError("", fmt.Sprintf("single-instance lock failed: %v", err), "error.single_instance", err)
 	}
 	if alreadyRunning {
+		if silent {
+			return
+		}
 		uiPort := ReadExistingUIPort(dataDir)
 		if openErr := OpenBrowserURL(fmt.Sprintf("http://127.0.0.1:%d", uiPort)); openErr != nil {
 			logger.Warnf("startup: second instance failed to open Web UI on port %d: %v", uiPort, openErr)
@@ -72,6 +78,17 @@ func main() {
 	})
 
 	cfg := store.Get()
+
+	exePath, err := os.Executable()
+	if err != nil {
+		fatalError(cfg.Language, fmt.Sprintf("resolve executable path failed: %v", err), "error.data_dir", err)
+	}
+	autostart := NewAutostart(autostartKeyRoot, exePath)
+	if repaired, repairErr := autostart.RepairPath(cfg.StartWithWindows); repairErr != nil {
+		logger.Errorf("startup: failed to correct the autostart path: %v", repairErr)
+	} else if repaired {
+		logger.Infof("startup: autostart path corrected after FlyClip was moved")
+	}
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
@@ -108,6 +125,8 @@ func main() {
 				tray.RefreshLabels()
 			}
 		},
+		OnExit:    stopSignals,
+		Autostart: autostart,
 	})
 	if err != nil {
 		shutServers(lanMgr, nil)
@@ -158,7 +177,7 @@ func main() {
 	}()
 
 	trayErr := tray.Run(func() {
-		if isFirstRun || cfg.OpenUIOnStart {
+		if shouldOpenUI(silent, isFirstRun, cfg.OpenUIOnStart) {
 			go func() {
 				if openErr := OpenBrowserURL(uiURL); openErr != nil {
 					logger.Warnf("startup: failed to open Web UI browser: %v", openErr)
@@ -172,6 +191,11 @@ func main() {
 	if trayErr != nil {
 		fatalError(store.Get().Language, fmt.Sprintf("Windows tray runtime error: %v", trayErr), "error.tray_start", trayErr)
 	}
+}
+
+// shouldOpenUI reports whether this start opens the settings page in the browser.
+func shouldOpenUI(silent, isFirstRun, openUIOnStart bool) bool {
+	return !silent && (isFirstRun || openUIOnStart)
 }
 
 func openActivityLogFile(logger *ActivityLogger, openPath func(string) error) error {

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+**Update the plugin on your phone together with FlyClip.** The exchange is now encrypted, so this version does not work with the plugin from FlyClip 0.1: the phone says "Invalid response from PC". After you update FlyClip on Windows:
+
+1. In FlyClip settings, press **Regenerate token**, then **Save settings**. This is needed once: version 0.1 sent the token over the network without encryption.
+2. Transfer `flyclip.lua` to your phone again and import it into SandFly. Your gestures are kept. If you ever entered the token in SandFly by hand, enter the new one there too.
+
+### Security
+
+- The clipboard text is now encrypted on its way between the PC and the phone, in both directions (AES-256-GCM, with a key made from your access token). The token is no longer sent with it, and nobody can record an exchange and repeat it later to read or change your PC clipboard.
+- The Wi-Fi transfer of `flyclip.lua` itself is still not encrypted, and the file contains the token. The settings page, the help, and the README now say so: use it only on your home network, or copy the file over a USB cable.
+- The settings page now warns about access tokens shorter than 16 characters, up from 8. You can still save a shorter one, but it can be guessed from a recorded exchange.
+
+### Added
+
+- An **Exit FlyClip** button at the top of the settings page. It closes FlyClip just like **Exit** in the tray menu, so you no longer have to look for the tray icon. Afterwards the page says that FlyClip is closed and that you can close the tab.
+- A **Confirm exit** setting, on by default: the button first asks whether to close FlyClip, because the clipboard exchange with your phone stops until you start it again. Turn the setting off to exit at once. **Exit** in the tray menu never asks.
+- A **Start FlyClip with Windows** setting, off by default: FlyClip starts when you sign in, without opening the browser. It keeps working after updates, also with Scoop. If you move the FlyClip folder, start the program once from its new place. Turning the setting off removes the entry from Windows completely; do that before you delete FlyClip.
+
+### Removed
+
+- The `127.0.0.1` label at the top of the settings and activity log pages. It explained nothing and was easy to mistake for the PC address that the phone needs.
+
 ## [0.1.1] - 2026-12-22
 
 ### Added
@@ -34,6 +57,7 @@ The **Send to PC** fixes are in the phone plugin: after updating FlyClip on Wind
 
 - Initial release.
 
-[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ruslan-rv-ua/FlyClip/releases/tag/v0.1.0

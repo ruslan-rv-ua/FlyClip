@@ -78,28 +78,90 @@ func startTestLANServer(t *testing.T, cfg LANServerConfig) (string, *LANServer) 
 	return ln.Addr().String(), srv
 }
 
-func sendRawNDJSON(t *testing.T, addr, line string) string {
-	t.Helper()
+// testPhone is the phone's side of one connection to the PC.
+type testPhone struct {
+	t    *testing.T
+	conn net.Conn
+	br   *bufio.Reader
+	fc   *frameCipher
+}
 
+func dialPhone(t *testing.T, addr, token string) *testPhone {
+	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {
 		t.Fatalf("Dial %s: %v", addr, err)
 	}
-	defer func() { _ = conn.Close() }()
-
+	t.Cleanup(func() { _ = conn.Close() })
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if _, err := io.WriteString(conn, line); err != nil {
-		t.Fatalf("WriteString: %v", err)
-	}
-
-	resp, err := bufio.NewReader(conn).ReadString('\n')
+	fc, err := newFrameCipher(token)
 	if err != nil {
-		t.Fatalf("ReadString: %v", err)
+		t.Fatalf("newFrameCipher: %v", err)
 	}
-	return strings.TrimSuffix(resp, "\n")
+	return &testPhone{t: t, conn: conn, br: bufio.NewReader(conn), fc: fc}
 }
 
-func TestLANServerNDJSONOperations(t *testing.T) {
+// sendLine sends a ready line and returns the PC's answer as it came over the network.
+func (p *testPhone) sendLine(line string) string {
+	p.t.Helper()
+	if _, err := io.WriteString(p.conn, line+"\n"); err != nil {
+		p.t.Fatalf("WriteString: %v", err)
+	}
+	answer, err := p.br.ReadString('\n')
+	if err != nil {
+		p.t.Fatalf("ReadString: %v", err)
+	}
+	return strings.TrimSuffix(answer, "\n")
+}
+
+// call encrypts payload, sends it and returns the answer: decrypted, or as it is if the PC sent it
+// unencrypted.
+func (p *testPhone) call(payload string) string {
+	p.t.Helper()
+	return p.open(p.sendLine(string(p.fc.seal([]byte(payload)))))
+}
+
+func (p *testPhone) open(answer string) string {
+	p.t.Helper()
+	if !strings.HasPrefix(answer, framePrefix) {
+		return answer
+	}
+	payload, err := p.fc.open([]byte(answer))
+	if err != nil {
+		p.t.Fatalf("the answer can't be decrypted: %v", err)
+	}
+	return string(payload)
+}
+
+// sendRawLine sends one line on a connection of its own and returns the raw answer.
+func sendRawLine(t *testing.T, addr, line string) string {
+	t.Helper()
+	p := dialPhone(t, addr, "unused")
+	defer func() { _ = p.conn.Close() }()
+	return p.sendLine(line)
+}
+
+// lanPing sends an encrypted ping and returns the decrypted answer.
+func lanPing(t *testing.T, addr, token string) string {
+	t.Helper()
+	p := dialPhone(t, addr, token)
+	defer func() { _ = p.conn.Close() }()
+	return p.call(`{"op":"ping"}`)
+}
+
+// lanCall runs a whole exchange as the plugin does, a ping and then payload, and returns the
+// decrypted answer.
+func lanCall(t *testing.T, addr, token, payload string) string {
+	t.Helper()
+	p := dialPhone(t, addr, token)
+	defer func() { _ = p.conn.Close() }()
+	if answer := p.call(`{"op":"ping"}`); answer != `{"ok":true}` {
+		t.Fatalf("ping = %s", answer)
+	}
+	return p.call(payload)
+}
+
+func TestLANServerOperations(t *testing.T) {
 	cb := &mockClipboard{}
 	token := "test-token-123"
 	addr, _ := startTestLANServer(t, LANServerConfig{
@@ -107,18 +169,12 @@ func TestLANServerNDJSONOperations(t *testing.T) {
 		Clipboard:     cb,
 	})
 
-	// ping
-	rawPing := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"ping","token":%q}`+"\n", token))
-	var pingResp lanResponse
-	if err := json.Unmarshal([]byte(rawPing), &pingResp); err != nil {
-		t.Fatalf("unmarshal ping: %v (%s)", err, rawPing)
-	}
-	if !pingResp.OK || pingResp.Error != "" {
-		t.Fatalf("unexpected ping response: %s", rawPing)
+	if got := lanPing(t, addr, token); got != `{"ok":true}` {
+		t.Fatalf("ping response = %s", got)
 	}
 
 	// get on empty clipboard must include "text":"" explicitly
-	rawEmpty := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"get","token":%q}`+"\n", token))
+	rawEmpty := lanCall(t, addr, token, `{"op":"get"}`)
 	if rawEmpty != `{"ok":true,"text":""}` {
 		t.Fatalf("empty get response = %s, want %s", rawEmpty, `{"ok":true,"text":""}`)
 	}
@@ -126,17 +182,16 @@ func TestLANServerNDJSONOperations(t *testing.T) {
 	// set UTF-8 text (Cyrillic + emoji + newlines)
 	wantText := "Привіт, FlyClip! 🚀\nДругий рядок"
 	setReq, _ := json.Marshal(map[string]string{
-		"op":    "set",
-		"token": token,
-		"text":  wantText,
+		"op":   "set",
+		"text": wantText,
 	})
-	rawSet := sendRawNDJSON(t, addr, string(setReq)+"\n")
+	rawSet := lanCall(t, addr, token, string(setReq))
 	if rawSet != `{"ok":true}` {
 		t.Fatalf("set response = %s, want {\"ok\":true}", rawSet)
 	}
 
 	// get returns exact UTF-8 text
-	rawGet := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"get","token":%q}`+"\n", token))
+	rawGet := lanCall(t, addr, token, `{"op":"get"}`)
 	var getResp lanResponse
 	if err := json.Unmarshal([]byte(rawGet), &getResp); err != nil {
 		t.Fatalf("unmarshal get: %v", err)
@@ -146,17 +201,17 @@ func TestLANServerNDJSONOperations(t *testing.T) {
 	}
 
 	// set with empty string clears clipboard
-	rawClear := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":""}`+"\n", token))
+	rawClear := lanCall(t, addr, token, `{"op":"set","text":""}`)
 	if rawClear != `{"ok":true}` {
 		t.Fatalf("clear set response = %s, want {\"ok\":true}", rawClear)
 	}
-	rawAfterClear := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"get","token":%q}`+"\n", token))
+	rawAfterClear := lanCall(t, addr, token, `{"op":"get"}`)
 	if rawAfterClear != `{"ok":true,"text":""}` {
 		t.Fatalf("get after clear = %s, want empty text", rawAfterClear)
 	}
 
 	// set without "text" field returns bad_request
-	rawMissingText := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q}`+"\n", token))
+	rawMissingText := lanCall(t, addr, token, `{"op":"set"}`)
 	if rawMissingText != `{"ok":false,"error":"bad_request"}` {
 		t.Fatalf("set missing text = %s, want bad_request", rawMissingText)
 	}
@@ -173,21 +228,11 @@ func TestLANServerAuthAndLiveTokenUpdate(t *testing.T) {
 		Clipboard:     &mockClipboard{},
 	})
 
-	for _, badTok := range []string{"", "   ", "wrong-token"} {
-		req, _ := json.Marshal(map[string]string{
-			"op":    "ping",
-			"token": badTok,
-		})
-		resp := sendRawNDJSON(t, addr, string(req)+"\n")
-		if resp != `{"ok":false,"error":"unauthorized"}` {
+	// The token is used exactly as it is, also with spaces around it.
+	for _, badTok := range []string{"wrong-token", " " + oldToken, oldToken + " "} {
+		if resp := lanPing(t, addr, badTok); resp != `{"ok":false,"error":"unauthorized"}` {
 			t.Fatalf("token %q got %s, want unauthorized", badTok, resp)
 		}
-	}
-
-	// Auth must run before op validation so unauthenticated callers cannot probe ops.
-	respProbe := sendRawNDJSON(t, addr, `{"op":"unknown_op","token":"wrong"}`+"\n")
-	if respProbe != `{"ok":false,"error":"unauthorized"}` {
-		t.Fatalf("unauthenticated unknown op got %s, want unauthorized", respProbe)
 	}
 
 	// Live token rotation via ConfigStore takes effect immediately without restarting LANServer.
@@ -198,12 +243,12 @@ func TestLANServerAuthAndLiveTokenUpdate(t *testing.T) {
 		t.Fatalf("Update token: %v", err)
 	}
 
-	respOld := sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"ping","token":%q}`+"\n", oldToken))
+	respOld := lanPing(t, addr, oldToken)
 	if respOld != `{"ok":false,"error":"unauthorized"}` {
 		t.Fatalf("old token after rotation got %s, want unauthorized", respOld)
 	}
 
-	respNew := sendRawNDJSON(t, addr, `{"op":"ping","token":"rotated-secret-42"}`+"\n")
+	respNew := lanPing(t, addr, "rotated-secret-42")
 	if respNew != `{"ok":true}` {
 		t.Fatalf("new token after rotation got %s, want ok", respNew)
 	}
@@ -213,60 +258,99 @@ func TestLANServerErrorsLimitsAndTimeout(t *testing.T) {
 	cb := &mockClipboard{}
 	token := "secret"
 	addr, _ := startTestLANServer(t, LANServerConfig{
-		TokenProvider: func() string { return token },
-		Clipboard:     cb,
-		ConnTimeout:   150 * time.Millisecond,
-		MaxFrameBytes: 128,
+		TokenProvider:   func() string { return token },
+		Clipboard:       cb,
+		ConnTimeout:     150 * time.Millisecond,
+		MaxPayloadBytes: 128,
 	})
 
 	// Malformed JSON
-	if resp := sendRawNDJSON(t, addr, "{not-json\n"); resp != `{"ok":false,"error":"bad_request"}` {
+	if resp := lanCall(t, addr, token, "{not-json"); resp != `{"ok":false,"error":"bad_request"}` {
 		t.Fatalf("malformed json = %s, want bad_request", resp)
 	}
 
 	// Short non-HTTP payload starting with HTTP method initial letter (must not block Peek)
-	if resp := sendRawNDJSON(t, addr, "P\n"); resp != `{"ok":false,"error":"bad_request"}` {
+	if resp := sendRawLine(t, addr, "P"); resp != `{"ok":false,"error":"bad_request"}` {
 		t.Fatalf("short P payload = %s, want bad_request", resp)
 	}
 
 	// Empty line
-	if resp := sendRawNDJSON(t, addr, "\n"); resp != `{"ok":false,"error":"bad_request"}` {
+	if resp := sendRawLine(t, addr, ""); resp != `{"ok":false,"error":"bad_request"}` {
 		t.Fatalf("empty line = %s, want bad_request", resp)
 	}
 
+	// Not a frame
+	if resp := sendRawLine(t, addr, "FC3:AAAA"); resp != `{"ok":false,"error":"bad_request"}` {
+		t.Fatalf("not a frame = %s, want bad_request", resp)
+	}
+
 	// Unknown operation
-	if resp := sendRawNDJSON(t, addr, `{"op":"delete","token":"secret"}`+"\n"); resp != `{"ok":false,"error":"bad_request"}` {
+	if resp := lanCall(t, addr, token, `{"op":"delete"}`); resp != `{"ok":false,"error":"bad_request"}` {
 		t.Fatalf("unknown op = %s, want bad_request", resp)
 	}
 
-	// Oversized payload (> 128 bytes)
-	oversized := fmt.Sprintf(`{"op":"set","token":"secret","text":%q}`+"\n", strings.Repeat("a", 200))
-	if resp := sendRawNDJSON(t, addr, oversized); resp != `{"ok":false,"error":"payload_too_large"}` {
-		t.Fatalf("oversized = %s, want payload_too_large", resp)
+	// The limit counts the JSON inside the frame, in both directions.
+	setOfSize := func(n int) string {
+		empty := `{"op":"set","text":""}`
+		return fmt.Sprintf(`{"op":"set","text":%q}`, strings.Repeat("a", n-len(empty)))
+	}
+	if resp := lanCall(t, addr, token, setOfSize(128)); resp != `{"ok":true}` {
+		t.Fatalf("set of exactly the limit = %s, want ok", resp)
+	}
+	for _, n := range []int{129, 200, 5000} {
+		if resp := lanCall(t, addr, token, setOfSize(n)); resp != `{"ok":false,"error":"payload_too_large"}` {
+			t.Fatalf("set of %d bytes = %s, want payload_too_large", n, resp)
+		}
+	}
+	answerOfSize := func(n int) string { return strings.Repeat("a", n-len(`{"ok":true,"text":""}`)) }
+	cb.text = answerOfSize(128)
+	if resp := lanCall(t, addr, token, `{"op":"get"}`); len(resp) != 128 {
+		t.Fatalf("get of exactly the limit = %s", resp)
+	}
+	cb.text = answerOfSize(129)
+	if resp := lanCall(t, addr, token, `{"op":"get"}`); resp != `{"ok":false,"error":"payload_too_large"}` {
+		t.Fatalf("get over the limit = %s, want payload_too_large", resp)
 	}
 
 	// Clipboard failure surfaces as clipboard_error
 	cb.getErr = errors.New("win32 open failed")
-	if resp := sendRawNDJSON(t, addr, `{"op":"get","token":"secret"}`+"\n"); resp != `{"ok":false,"error":"clipboard_error"}` {
+	if resp := lanCall(t, addr, token, `{"op":"get"}`); resp != `{"ok":false,"error":"clipboard_error"}` {
 		t.Fatalf("get clipboard error = %s, want clipboard_error", resp)
 	}
 	cb.getErr = nil
 	cb.setErr = errors.New("win32 set failed")
-	if resp := sendRawNDJSON(t, addr, `{"op":"set","token":"secret","text":"hi"}`+"\n"); resp != `{"ok":false,"error":"clipboard_error"}` {
+	if resp := lanCall(t, addr, token, `{"op":"set","text":"hi"}`); resp != `{"ok":false,"error":"clipboard_error"}` {
 		t.Fatalf("set clipboard error = %s, want clipboard_error", resp)
 	}
 	cb.setErr = nil
 
-	// Idle connection closes cleanly when ConnTimeout expires
-	conn, err := net.DialTimeout("tcp", addr, time.Second)
-	if err != nil {
-		t.Fatalf("Dial idle: %v", err)
+	// An idle connection closes cleanly when ConnTimeout expires, before the ping and after it.
+	idle := dialPhone(t, addr, token)
+	pinged := dialPhone(t, addr, token)
+	if resp := pinged.call(`{"op":"ping"}`); resp != `{"ok":true}` {
+		t.Fatalf("ping = %s", resp)
 	}
-	defer func() { _ = conn.Close() }()
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	buf := make([]byte, 16)
-	if n, err := conn.Read(buf); err == nil || n != 0 {
-		t.Fatalf("expected server to close idle connection, read n=%d err=%v", n, err)
+	for name, p := range map[string]*testPhone{"idle": idle, "pinged": pinged} {
+		if n, err := p.br.Read(make([]byte, 16)); !errors.Is(err, io.EOF) || n != 0 {
+			t.Fatalf("expected server to close the %s connection, read n=%d err=%v", name, n, err)
+		}
+	}
+}
+
+func TestLANServerGivesEachStepItsOwnTime(t *testing.T) {
+	addr, _ := startTestLANServer(t, LANServerConfig{
+		TokenProvider: func() string { return "secret" },
+		Clipboard:     &mockClipboard{text: "hi"},
+		ConnTimeout:   400 * time.Millisecond,
+	})
+	p := dialPhone(t, addr, "secret")
+	time.Sleep(250 * time.Millisecond)
+	if resp := p.call(`{"op":"ping"}`); resp != `{"ok":true}` {
+		t.Fatalf("ping = %s", resp)
+	}
+	time.Sleep(250 * time.Millisecond)
+	if resp := p.call(`{"op":"get"}`); resp != `{"ok":true,"text":"hi"}` {
+		t.Fatalf("get = %s", resp)
 	}
 }
 
@@ -305,7 +389,7 @@ func TestLANServerHTTPFallback403(t *testing.T) {
 	}
 }
 
-func TestLANServerHTTPDelegationAndNDJSONCoexistence(t *testing.T) {
+func TestLANServerHTTPAndClipboardShareThePort(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -356,10 +440,10 @@ func TestLANServerHTTPDelegationAndNDJSONCoexistence(t *testing.T) {
 		t.Fatalf("POST got status=%d body=%q", postResp.StatusCode, string(postBody))
 	}
 
-	// NDJSON on the exact same port still works seamlessly
-	ndResp := sendRawNDJSON(t, addr, `{"op":"get","token":"tok-1"}`+"\n")
-	if ndResp != `{"ok":true,"text":"hello from pc"}` {
-		t.Fatalf("NDJSON get = %s, want hello from pc", ndResp)
+	// The clipboard exchange on the exact same port still works seamlessly
+	getResp := lanCall(t, addr, "tok-1", `{"op":"get"}`)
+	if getResp != `{"ok":true,"text":"hello from pc"}` {
+		t.Fatalf("get = %s, want hello from pc", getResp)
 	}
 }
 
@@ -384,9 +468,9 @@ func TestLANServerConcurrentClients(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			if id%2 == 0 {
-				resp := sendRawNDJSON(t, addr, `{"op":"ping","token":"concurrent-tok"}`+"\n")
-				if resp != `{"ok":true}` {
-					t.Errorf("worker %d ping = %s", id, resp)
+				resp := lanCall(t, addr, "concurrent-tok", `{"op":"get"}`)
+				if resp != `{"ok":true,"text":"initial"}` {
+					t.Errorf("worker %d get = %s", id, resp)
 				}
 				return
 			}

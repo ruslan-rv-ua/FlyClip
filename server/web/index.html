@@ -60,10 +60,17 @@
           </svg>
           <span>{{.T.NavLog}}</span>
         </a>
-        <span class="pill pill-local" aria-hidden="true">
-          <span class="status-dot"></span>
-          127.0.0.1
-        </span>
+        <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" id="exit-btn" class="btn btn-secondary btn-compact">
+            <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span>{{.T.ExitButton}}</span>
+          </button>
+        </form>
       </div>
     </header>
 
@@ -369,6 +376,20 @@
             </div>
 
             <div class="form-options">
+              <div class="checkbox-option">
+                <div class="checkbox-card">
+                  <input
+                    id="start-with-windows"
+                    name="start_with_windows"
+                    type="checkbox"
+                    value="1"
+                    aria-describedby="start-with-windows-hint"
+                    {{if .Form.StartWithWindows}}checked{{end}}>
+                  <label for="start-with-windows">{{.T.StartWithWindowsLabel}}</label>
+                </div>
+                <p id="start-with-windows-hint" class="hint checkbox-hint">{{.T.StartWithWindowsHint}}</p>
+              </div>
+
               <div class="checkbox-card">
                 <input
                   id="open-ui-on-start"
@@ -377,6 +398,20 @@
                   value="1"
                   {{if .Form.OpenUIOnStart}}checked{{end}}>
                 <label for="open-ui-on-start">{{.T.OpenUIOnStartLabel}}</label>
+              </div>
+
+              <div class="checkbox-option">
+                <div class="checkbox-card">
+                  <input
+                    id="confirm-exit"
+                    name="confirm_exit"
+                    type="checkbox"
+                    value="1"
+                    aria-describedby="confirm-exit-hint"
+                    {{if .Form.ConfirmExit}}checked{{end}}>
+                  <label for="confirm-exit">{{.T.ConfirmExitLabel}}</label>
+                </div>
+                <p id="confirm-exit-hint" class="hint checkbox-hint">{{.T.ConfirmExitHint}}</p>
               </div>
 
               <div class="checkbox-option">
@@ -443,6 +478,22 @@
           {{end}}
           {{end}}
         </div>
+      </dialog>
+
+      <!--
+        app.js opens this window when the confirmation is on. Without JavaScript or <dialog> support
+        the server asks on a page of its own (exit.html). The cancel button comes first, so it gets
+        the focus and a repeated Enter cannot close FlyClip.
+      -->
+      <dialog id="exit-dialog" class="exit-dialog" role="alertdialog" aria-labelledby="exit-dialog-heading" aria-describedby="exit-dialog-text">
+        <h2 id="exit-dialog-heading">{{.T.ExitConfirmTitle}}</h2>
+        <p id="exit-dialog-text">{{.T.ExitWarning}}</p>
+        <form id="exit-confirm-form" method="post" action="/exit" class="exit-actions">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="confirmed" value="1">
+          <button type="button" id="exit-cancel-btn" class="btn btn-secondary" aria-keyshortcuts="Escape">{{.T.ExitCancel}}</button>
+          <button type="submit" id="exit-confirm-btn" class="btn btn-danger">{{.T.ExitButton}}</button>
+        </form>
       </dialog>
     </main>
   </div>

@@ -11,6 +11,7 @@
   const regenerateBtn = document.getElementById("regenerate-token-btn");
   const csrfInput = document.getElementById("csrf-token");
   const saveBtn = document.getElementById("save-btn");
+  const startWithWindows = document.getElementById("start-with-windows");
 
   const pluginCard = document.querySelector(".card-plugin");
   const pluginIPSelect = document.getElementById("plugin-ip");
@@ -46,6 +47,11 @@
   const helpBtn = document.getElementById("help-btn");
   const helpDialog = document.getElementById("help-dialog");
   const helpCloseBtn = document.getElementById("help-close-btn");
+
+  const exitForm = document.getElementById("exit-form");
+  const exitDialog = document.getElementById("exit-dialog");
+  const exitConfirmForm = document.getElementById("exit-confirm-form");
+  const exitCancelBtn = document.getElementById("exit-cancel-btn");
 
   const copiedTimers = new WeakMap();
 
@@ -98,7 +104,7 @@
     if (!tokenInput || !tokenWarningRegion) return;
     const trimmed = tokenInput.value.trim();
     const runeCount = Array.from(trimmed).length;
-    const shouldWarn = runeCount > 0 && runeCount < 8;
+    const shouldWarn = runeCount > 0 && runeCount < 16;
 
     if (shouldWarn === lastShortWarningVisible) {
       return;
@@ -240,17 +246,24 @@
           setLANPort(data.config.lan_port);
           updateSelectedPluginIPUI();
         }
+        if (data.config && exitForm) {
+          exitForm.setAttribute("data-confirm", data.config.confirm_exit ? "1" : "0");
+        }
+        if (startWithWindows) {
+          startWithWindows.checked = Boolean(data.autostart_on);
+        }
         if (data.pairing_closed) {
           hidePairing();
         }
         if (data.reload) {
           const url = new URL(window.location.href);
-          url.searchParams.set("status", data.message || "");
+          url.searchParams.delete("status");
           url.searchParams.delete("error");
+          url.searchParams.set(data.autostart_failed ? "error" : "status", data.message || "");
           window.location.assign(url.toString());
           return;
         }
-        announceStatus(data.message || "", false);
+        announceStatus(data.message || "", Boolean(data.autostart_failed));
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {
@@ -270,6 +283,12 @@
   function closeHelpDialog() {
     if (helpDialog && helpDialog.classList.contains("is-modal") && helpDialog.open) {
       helpDialog.close();
+    }
+  }
+
+  function closeExitDialog() {
+    if (exitDialog && exitDialog.open) {
+      exitDialog.close();
     }
   }
 
@@ -337,6 +356,7 @@
       // Never stack the two windows. Closing the help first also returns the focus to the page,
       // so the transfer dialog does not remember a place inside the closed help.
       closeHelpDialog();
+      closeExitDialog();
       if (pairingDialog.open) {
         // Server-rendered in-place fallback (page loaded during a transfer): reopen it as a modal.
         pairingDialog.close();
@@ -619,6 +639,36 @@
       pairingStartForm.hidden = true;
     }
     startPairingTimers();
+  }
+
+  // Exit. The forms are sent as usual, so the answer replaces this page: the browser keeps it and
+  // screen readers read it although FlyClip is gone. Here only the question becomes a dialog.
+  if (exitForm && exitConfirmForm && exitDialog && exitCancelBtn) {
+    let exitSent = false;
+    // A second click would start a new request, which would find FlyClip closed and show a
+    // browser error instead of the answer to the first one.
+    const sendExitOnce = function (event) {
+      if (exitSent) {
+        event.preventDefault();
+        return;
+      }
+      exitSent = true;
+    };
+    exitForm.addEventListener("submit", function (event) {
+      if (exitForm.getAttribute("data-confirm") === "1" && typeof exitDialog.showModal === "function") {
+        event.preventDefault();
+        // On close the browser returns the focus to the exit button.
+        if (!exitDialog.open) exitDialog.showModal();
+        return;
+      }
+      sendExitOnce(event);
+    });
+    exitConfirmForm.addEventListener("submit", sendExitOnce);
+    exitCancelBtn.addEventListener("click", closeExitDialog);
+    // Back from the confirmation page can restore this page as it was left.
+    window.addEventListener("pageshow", function () {
+      exitSent = false;
+    });
   }
 
   // Activity Log page (/log): in-place filter & refresh that preserves keyboard/screen-reader focus.

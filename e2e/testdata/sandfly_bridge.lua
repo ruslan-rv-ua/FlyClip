@@ -1,9 +1,9 @@
 -- SandFly bridge for FlyClip end-to-end tests.
 --
 -- Runs a (personalized) flyclip.lua inside a minimal emulation of the SandFly Lua 5.4 runtime.
--- The emulated java.nio.channels.SocketChannel does not open sockets itself: every complete
--- request frame produced by the plugin is relayed over stdio to the Go test, which forwards the
--- exact bytes to the real FlyClip.exe and returns the server response.
+-- The emulated java.nio.channels.SocketChannel does not open sockets itself: every complete line
+-- that the plugin sends is relayed over stdio to the Go test, which forwards the exact bytes to the
+-- real FlyClip.exe and returns its answer.
 --
 -- Settings are taken from the plugin manifest defaults, exactly like SandFly does right after import.
 --
@@ -13,8 +13,9 @@
 --   Go  -> Lua : SENDNOFOCUS <b64 android clipboard>  the same, but the overlay never gets window focus
 --   Go  -> Lua : GET <b64 android clipboard>    run get_from_pc starting from this Android clipboard
 --   Go  -> Lua : QUIT
---   Lua -> Go  : FRAME <host> <port> <b64 frame>
+--   Lua -> Go  : FRAME <host> <port> <b64 frame>   on the same connection until CLOSE
 --   Go  -> Lua : RESP <b64 response bytes>
+--   Lua -> Go  : CLOSE                         the plugin closed the connection
 --   Lua -> Go  : DONE <b64 spoken message> <b64 android clipboard>
 
 local plugin_path = assert(arg[1], 'usage: lua sandfly_bridge.lua <path/to/flyclip.lua> [locale]')
@@ -30,57 +31,25 @@ end
 local source = read_all(plugin_path)
 
 ---------------------------------------------------------------------------------------------------
--- Base64 (stdio transport and mock android.util.Base64)
+-- Base64 for stdio, and the Java classes for encryption
 
-local ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-local ENC, DEC = {}, {}
-for i = 1, 64 do
-  local ch = ALPHA:sub(i, i)
-  ENC[i - 1] = ch
-  DEC[ch:byte()] = i - 1
-end
+local here = arg[0]:match('^.*[/\\]') or ''
+local crypto = dofile(here .. '../../sandfly-plugin/testdata/java_crypto.lua')
 
-local function b64_encode(bytes)
-  local out = {}
-  for i = 1, #bytes, 3 do
-    local b1, b2, b3 = bytes:byte(i, i + 2)
-    local n = (b1 << 16) | ((b2 or 0) << 8) | (b3 or 0)
-    out[#out + 1] = ENC[(n >> 18) & 63]
-      .. ENC[(n >> 12) & 63]
-      .. (b2 and ENC[(n >> 6) & 63] or '=')
-      .. (b3 and ENC[n & 63] or '=')
-  end
-  return table.concat(out)
-end
-
-local function b64_decode(str)
-  local out = {}
-  local buf, bits = 0, 0
-  for i = 1, #str do
-    local c = str:byte(i)
-    if c == 61 then break end
-    local v = DEC[c]
-    if v then
-      buf = (buf << 6) | v
-      bits = bits + 6
-      if bits >= 8 then
-        bits = bits - 8
-        out[#out + 1] = string.char((buf >> bits) & 255)
-        buf = buf & ((1 << bits) - 1)
-      end
-    end
-  end
-  return table.concat(out)
-end
+local frames_sent = 0
+local crypto_classes, crypto_new, luaify = crypto.java_classes(function()
+  frames_sent = frames_sent + 1
+  return ('>I4i8'):pack(frames_sent, math.random(0))
+end)
 
 local function wire_encode(s)
   if s == nil or s == '' then return '-' end
-  return b64_encode(s)
+  return crypto.base64_encode(s)
 end
 
 local function wire_decode(s)
   if s == nil or s == '-' or s == '' then return '' end
-  return b64_decode(s)
+  return assert(crypto.base64_decode(s), 'bridge: bad base64 on stdin')
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -319,45 +288,13 @@ local sf = {
 }
 sf.onCommand = function(id, fn) sf.commands[id] = fn end
 
-local Base64Class = {
-  DEFAULT = 0,
-  NO_WRAP = 2,
-  decode = function(_, str, _) return { _bytes = b64_decode(str) } end,
-  encodeToString = function(_, arr, a, b, c)
-    if c ~= nil then
-      return b64_encode(arr._bytes:sub(a + 1, a + b))
-    end
-    return b64_encode(arr._bytes)
-  end,
-}
-
-local ByteBufferClass = {
-  wrap = function(_, arr)
-    local bytes, pos = arr._bytes, 1
-    return {
-      _bytes = bytes,
-      hasRemaining = function() return pos <= #bytes end,
-      _drain = function()
-        local chunk = bytes:sub(pos)
-        pos = #bytes + 1
-        return chunk
-      end,
-    }
-  end,
-  allocate = function(_, cap)
-    local buf = { _bytes = '', _cap = cap }
-    function buf:clear() self._bytes = '' end
-    function buf:array() return { _bytes = self._bytes } end
-    function buf:arrayOffset() return 0 end
-    return buf
-  end,
-}
-
 local InetSocketAddressClass = { _tag = 'InetSocketAddress' }
 
 local SocketChannelClass = {
   open = function()
-    local ch = { _sent = {}, _resp = nil, _resp_pos = 1 }
+    local ch = {}
+    local outgoing, incoming = '', ''
+    local relayed = false
     function ch:configureBlocking(flag)
       assert(flag == false, 'SocketChannel must be non-blocking')
     end
@@ -367,23 +304,25 @@ local SocketChannelClass = {
     end
     function ch:finishConnect() return true end
     function ch:write(wbuf)
-      local chunk = wbuf._drain()
-      self._sent[#self._sent + 1] = chunk
-      if not wbuf:hasRemaining() then
-        self._resp = relay_frame(self._host, self._port, table.concat(self._sent))
-        self._resp_pos = 1
+      local piece = wbuf:take(65536)
+      outgoing = outgoing .. piece
+      if outgoing:sub(-1) == '\n' then
+        incoming = relay_frame(self._host, self._port, outgoing)
+        outgoing = ''
+        relayed = true
       end
-      return #chunk
-    end
-    function ch:read(rbuf)
-      local resp = self._resp or ''
-      if self._resp_pos > #resp then return -1 end
-      local piece = resp:sub(self._resp_pos, self._resp_pos + rbuf._cap - 1)
-      self._resp_pos = self._resp_pos + #piece
-      rbuf._bytes = piece
       return #piece
     end
-    function ch:close() end
+    function ch:read(rbuf)
+      if incoming == '' then return -1 end
+      local rest = rbuf:fill(incoming)
+      local count = #incoming - #rest
+      incoming = rest
+      return count
+    end
+    function ch:close()
+      if relayed then send_line('CLOSE') end
+    end
     return ch
   end,
 }
@@ -429,8 +368,7 @@ local java = {
   import = function(name)
     if name == 'java.nio.channels.SocketChannel' then return SocketChannelClass end
     if name == 'java.net.InetSocketAddress' then return InetSocketAddressClass end
-    if name == 'java.nio.ByteBuffer' then return ByteBufferClass end
-    if name == 'android.util.Base64' then return Base64Class end
+    if crypto_classes[name] then return crypto_classes[name] end
     if name == 'android.os.Looper' then return LooperClass end
     if name == 'android.os.Handler' then return HandlerClass end
     if name == 'android.view.View' then return ViewClass end
@@ -439,7 +377,7 @@ local java = {
     if name == 'io.github.aaron_gh.sandfly.screenreader.SandFlyService' then return SandFlyServiceClass end
     error('ClassNotFoundException: ' .. tostring(name))
   end,
-  new = function(cls, a, b)
+  new = function(cls, a, b, ...)
     if cls == InetSocketAddressClass then
       assert(math.type(b) == 'integer', 'port must be integer')
       return { host = a, port = b, isUnresolved = function() return false end }
@@ -459,8 +397,9 @@ local java = {
     elseif cls == LayoutParamsClass then
       return { type = 0, flags = 0, format = 0, width = 0, height = 0, softInputMode = 0 }
     end
-    error('unexpected java.new class')
+    return crypto_new(cls, a, b, ...)
   end,
+  luaify = luaify,
   proxy = function(iface, impl)
     assert(iface == 'java.lang.Runnable', 'unexpected java.proxy interface')
     return impl

@@ -1,9 +1,11 @@
 -- Behavioral test harness for sandfly-plugin/flyclip.lua
 -- Simulates SandFly's sandboxed Lua 5.4 runtime (sf, json, java) and verifies
--- static manifest purity, Base64/UTF-8/emoji fidelity, UK/EN localization,
+-- static manifest purity, encryption, UTF-8/emoji fidelity, UK/EN localization,
 -- non-blocking SocketChannel polling, NetworkForeground lifecycle, and error handling.
 
-local script_path = assert(arg[1], 'usage: lua flyclip_test.lua <path/to/flyclip.lua>')
+local script_path = assert(arg[1], 'usage: lua plugin_test.lua <path/to/flyclip.lua>')
+local here = arg[0]:match('^.*[/\\]') or ''
+local crypto = dofile(here .. 'java_crypto.lua')
 
 local function read_all(path)
   local f = assert(io.open(path, 'rb'))
@@ -144,55 +146,6 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
--- Reference Base64 for mock android.util.Base64 (strictly enforces ASCII input/output)
-
-local REF_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-local REF_ENC, REF_DEC = {}, {}
-for i = 1, 64 do
-  local ch = REF_ALPHA:sub(i, i)
-  REF_ENC[i - 1] = ch
-  REF_DEC[ch:byte()] = i - 1
-end
-
-local function ref_b64_encode(bytes, offset, len)
-  offset = offset or 0
-  len = len or (#bytes - offset)
-  local slice = bytes:sub(offset + 1, offset + len)
-  local out = {}
-  for i = 1, #slice, 3 do
-    local b1, b2, b3 = slice:byte(i, i + 2)
-    local n = (b1 << 16) | ((b2 or 0) << 8) | (b3 or 0)
-    out[#out + 1] = REF_ENC[(n >> 18) & 63]
-      .. REF_ENC[(n >> 12) & 63]
-      .. (b2 and REF_ENC[(n >> 6) & 63] or '=')
-      .. (b3 and REF_ENC[n & 63] or '=')
-  end
-  return table.concat(out)
-end
-
-local function ref_b64_decode(str)
-  assert_true(type(str) == 'string', 'Base64.decode expects string')
-  assert_true(str:match('^[A-Za-z0-9+/=]*$') ~= nil, 'Lua->Java Base64 must be pure ASCII')
-  local out = {}
-  local buf, bits = 0, 0
-  for i = 1, #str do
-    local c = str:byte(i)
-    if c == 61 then break end
-    local v = REF_DEC[c]
-    if v then
-      buf = (buf << 6) | v
-      bits = bits + 6
-      if bits >= 8 then
-        bits = bits - 8
-        out[#out + 1] = string.char((buf >> bits) & 255)
-        buf = buf & ((1 << bits) - 1)
-      end
-    end
-  end
-  return table.concat(out)
-end
-
----------------------------------------------------------------------------------------------------
 -- 1. Static manifest purity test (runs local manifest = { ... } in completely empty environment)
 
 do
@@ -259,6 +212,47 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Sandbox builder for loading flyclip.lua with controlled sf & java mocks
 
+-- 12 bytes that no other frame in these tests has.
+local nonces_made = 0
+local function next_nonce()
+  nonces_made = nonces_made + 1
+  return ('>I12'):pack(nonces_made)
+end
+
+-- The PC's side of one connection, encrypted as in server/lan.go. It answers the ping with
+-- opts.ping_answer and the request with opts.answer; both are '{"ok":true}' by default.
+-- opts.on_answer(step, line, phone_line) may replace the encrypted answer, as someone on the network
+-- could. If it returns nil, the connection closes without an answer.
+local function connect_pc(opts, state)
+  local key = crypto.sha256(opts.pc_token or state.settings.token)
+  local aad = ''
+  local answers = { opts.ping_answer or '{"ok":true}', opts.answer or '{"ok":true}' }
+
+  local function answer(step, phone_line)
+    local frame = assert(crypto.base64_decode(phone_line:match('^FC2:(.*)$')), 'the phone sent no frame')
+    local request = crypto.gcm_open(key, frame:sub(1, 12), aad, frame:sub(13))
+    if not request then
+      return '{"ok":false,"error":"unauthorized"}'
+    end
+    state.requests[step] = request
+    local nonce = opts.pc_nonces and opts.pc_nonces[step] or next_nonce()
+    local line = 'FC2:' .. crypto.base64_encode(nonce .. crypto.gcm_seal(key, nonce, frame:sub(1, 12), answers[step]))
+    aad = nonce
+    return line
+  end
+
+  return function(phone_line)
+    local step = #state.phone_lines + 1
+    state.phone_lines[step] = phone_line
+    local line = answer(step, phone_line)
+    if opts.on_answer then
+      line = opts.on_answer(step, line, phone_line)
+    end
+    state.pc_lines[step] = line
+    return line
+  end
+end
+
 local function create_harness(opts)
   opts = opts or {}
   local state = {
@@ -279,7 +273,9 @@ local function create_harness(opts)
     closed_sockets = 0,
     last_host = nil,
     last_port = nil,
-    sent_frames = {},
+    requests = {}, -- what the PC got, decrypted
+    phone_lines = {}, -- what the phone sent and the PC answered, as seen on the network
+    pc_lines = {},
     nf_acquired = 0,
     nf_released = 0,
     overlay_added = 0,
@@ -413,42 +409,9 @@ local function create_harness(opts)
   }
 
   -- Mock Java classes
-  local Base64Class = {
-    DEFAULT = 0,
-    NO_WRAP = 2,
-    decode = function(_, b64_str, _)
-      return { _bytes = ref_b64_decode(b64_str) }
-    end,
-    encodeToString = function(_, byte_arr, a, b, c)
-      if c ~= nil then
-        return ref_b64_encode(byte_arr._bytes, a, b)
-      end
-      return ref_b64_encode(byte_arr._bytes, 0, #byte_arr._bytes)
-    end,
-  }
-
-  local ByteBufferClass = {
-    wrap = function(_, byte_arr)
-      local pos = 1
-      local bytes = byte_arr._bytes
-      return {
-        _bytes = bytes,
-        hasRemaining = function() return pos <= #bytes end,
-        _consume = function(n)
-          local chunk = bytes:sub(pos, pos + n - 1)
-          pos = pos + #chunk
-          return chunk
-        end,
-      }
-    end,
-    allocate = function(_, cap)
-      local buf_obj = { _bytes = '', _cap = cap }
-      function buf_obj:clear() self._bytes = '' end
-      function buf_obj:array() return { _bytes = self._bytes } end
-      function buf_obj:arrayOffset() return 0 end
-      return buf_obj
-    end,
-  }
+  local crypto_classes, crypto_new, luaify = crypto.java_classes(function()
+    return opts.phone_nonces and opts.phone_nonces[#state.phone_lines + 1] or next_nonce()
+  end)
 
   local InetSocketAddressClass = { _tag = 'InetSocketAddress' }
 
@@ -470,9 +433,12 @@ local function create_harness(opts)
     open = function()
       state.opened_sockets = state.opened_sockets + 1
       local connect_polls = 0
-      local write_chunks = {}
-      local read_idx = 0
-      local response_chunks = opts.response_chunks or { '{"ok":true}\n' }
+      local ask_pc = connect_pc(opts, state)
+      local outgoing = ''
+      local incoming = ''
+      local ready_at = 0
+      local pc_closed = false
+      local gap = false
       local ch = {}
 
       function ch:configureBlocking(flag)
@@ -504,11 +470,18 @@ local function create_harness(opts)
         if opts.write_error then
           error(opts.write_error)
         end
-        local step = opts.write_chunk_size or 65536
-        local piece = wbuf._consume(step)
-        write_chunks[#write_chunks + 1] = piece
-        if not wbuf:hasRemaining() then
-          state.sent_frames[#state.sent_frames + 1] = table.concat(write_chunks)
+        gap = not gap
+        if opts.gaps and gap then
+          return 0
+        end
+        local piece = wbuf:take(opts.write_chunk_size or 65536)
+        outgoing = outgoing .. piece
+        if outgoing:sub(-1) == '\n' then
+          local line = ask_pc(outgoing:sub(1, -2))
+          outgoing = ''
+          incoming = line and line .. '\n' or ''
+          pc_closed = line == nil or #state.pc_lines == 2
+          ready_at = state.clock_ms + (opts.answer_delay_ms or 0)
         end
         return #piece
       end
@@ -517,19 +490,18 @@ local function create_harness(opts)
         if opts.read_error then
           error(opts.read_error)
         end
-        if opts.read_hang then
+        gap = not gap
+        if opts.read_hang or state.clock_ms < ready_at or opts.gaps and gap then
           return 0
         end
-        read_idx = read_idx + 1
-        local item = response_chunks[read_idx]
-        if item == nil then
-          return -1
+        if incoming == '' then
+          return pc_closed and -1 or 0
         end
-        if item == '' then
-          return 0
-        end
-        rbuf._bytes = item
-        return #item
+        local size = opts.read_chunk_size or #incoming
+        local rest = rbuf:fill(incoming:sub(1, size)) .. incoming:sub(size + 1)
+        local count = #incoming - #rest
+        incoming = rest
+        return count
       end
 
       function ch:close()
@@ -617,8 +589,7 @@ local function create_harness(opts)
       import = function(name)
         if name == 'java.nio.channels.SocketChannel' then return SocketChannelClass end
         if name == 'java.net.InetSocketAddress' then return InetSocketAddressClass end
-        if name == 'java.nio.ByteBuffer' then return ByteBufferClass end
-        if name == 'android.util.Base64' then return Base64Class end
+        if crypto_classes[name] then return crypto_classes[name] end
         if name == 'android.os.Looper' then return LooperClass end
         if name == 'android.os.Handler' then return HandlerClass end
         if name == 'android.view.View' then return ViewClass end
@@ -635,7 +606,7 @@ local function create_harness(opts)
         state.unexpected_imports[#state.unexpected_imports + 1] = tostring(name)
         error('unexpected java.import: ' .. tostring(name))
       end,
-      new = function(cls, a, b)
+      new = function(cls, a, b, ...)
         if cls == InetSocketAddressClass then
           assert_eq(math.type(b), 'integer', 'port passed to InetSocketAddress must be integer')
           return {
@@ -668,8 +639,9 @@ local function create_harness(opts)
             softInputMode = 0,
           }
         end
-        error('unexpected java.new class')
+        return crypto_new(cls, a, b, ...)
       end,
+      luaify = luaify,
       proxy = function(iface, impl)
         assert_eq(iface, 'java.lang.Runnable', 'java.proxy interface')
         return impl
@@ -718,17 +690,19 @@ do
     clipboard = payload_text,
     connect_polls_needed = 3,
     nf_acquire_delay_ms = 350,
-    response_chunks = { '', '{"ok":', 'true}\n' },
+    gaps = true,
+    write_chunk_size = 50,
+    read_chunk_size = 20,
   })
   st.commands.send_to_pc()
 
   assert_eq(st.last_host, '192.168.1.50', 'sanitized host')
   assert_eq(st.last_port, 8765, 'port')
-  assert_eq(#st.sent_frames, 1, 'one NDJSON frame sent')
-  assert_true(st.sent_frames[1]:sub(-1) == '\n', 'frame ends with newline')
-  local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
+  assert_eq(#st.requests, 2, 'a ping and the request; the PC has the token with its spaces')
+  assert_eq(st.requests[1], '{"op":"ping"}', 'the ping goes first')
+  local decoded = json.decode(st.requests[2])
   assert_eq(decoded.op, 'set', 'op=set')
-  assert_eq(decoded.token, ' tok with spaces ', 'token preserved without trimming')
+  assert_eq(decoded.token, nil, 'the token is not sent')
   assert_eq(decoded.text, payload_text, 'UTF-8 + emoji preserved losslessly')
   assert_eq(st.messages[1], 'Надіслано на ПК', 'UK success message')
   assert_eq(st.opened_sockets, 1, 'socket opened')
@@ -743,11 +717,11 @@ end
 
 do
   local expected_text = 'З ПК на телефон 🎉🔥\r\nLine 2'
-  local full_resp = json.encode({ ok = true, text = expected_text }) .. '\n'
-  local mid = math.floor(#full_resp / 2)
   local st = create_harness({
     locale = 'de-DE',
-    response_chunks = { full_resp:sub(1, mid), '', full_resp:sub(mid + 1) },
+    answer = json.encode({ ok = true, text = expected_text }),
+    gaps = true,
+    read_chunk_size = 30,
   })
   st.commands.get_from_pc()
 
@@ -767,7 +741,7 @@ do
   assert_eq(st.messages[1], 'Буфер обміну порожній', 'empty phone clipboard UK')
   assert_eq(st.opened_sockets, 0, 'must not connect when phone clipboard is empty')
 
-  local st2 = create_harness({ locale = 'en-US', clipboard = 'keep-me', response_chunks = { '{"ok":true,"text":""}\n' } })
+  local st2 = create_harness({ locale = 'en-US', clipboard = 'keep-me', answer = '{"ok":true,"text":""}' })
   st2.commands.get_from_pc()
   assert_eq(st2.messages[1], 'PC clipboard is empty', 'empty PC clipboard EN')
   assert_eq(#st2.clipboard_set_calls, 0, 'must not overwrite Android clipboard when PC clipboard is empty')
@@ -797,35 +771,156 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
--- 6. Server errors, malformed JSON, empty response, client-side >1 MiB guard
+-- 6. Everything that can go wrong with the PC's answers, client-side >1 MiB guard
 
 do
+  local function pc_says(line, step)
+    return function(s, normal)
+      if s == (step or 1) then
+        return line
+      end
+      return normal
+    end
+  end
+  local function plain_error(code)
+    return '{"ok":false,"error":"' .. code .. '"}'
+  end
+
+  -- Real frames from an earlier exchange with the same token.
+  local earlier = create_harness({ answer = '{"ok":true,"text":"an old text"}' })
+  earlier.commands.get_from_pc()
+  assert_eq(earlier.clipboard, 'an old text', 'the earlier exchange')
+
+  local UNAUTHORIZED = { uk = 'Невірний токен доступу', en = 'Invalid access token' }
+  local TOO_LARGE = { uk = 'Текст занадто великий', en = 'Text is too large' }
+  local PC_CLIPBOARD = { uk = 'Помилка буфера обміну на ПК', en = 'PC clipboard error' }
+  local BAD_RESPONSE = { uk = 'Некоректна відповідь сервера ПК', en = 'Invalid response from PC' }
+
   local cases = {
-    { resp = '{"ok":false,"error":"unauthorized"}\n', locale = 'uk', want = 'Невірний токен доступу' },
-    { resp = '{"ok":false,"error":"payload_too_large"}\n', locale = 'uk', want = 'Текст занадто великий' },
-    { resp = '{"ok":false,"error":"clipboard_error"}\n', locale = 'uk', want = 'Помилка буфера обміну на ПК' },
-    { resp = '{"ok":false,"error":"bad_request"}\n', locale = 'en', want = 'Invalid response from PC' },
-    { resp = 'not-json\n', locale = 'uk', want = 'Некоректна відповідь сервера ПК' },
-    { resp = nil, locale = 'en', want = 'Invalid response from PC' },
+    { name = 'another token on the PC', want = UNAUTHORIZED, opts = { pc_token = 'secret-token-124' } },
+    { name = 'too large for the PC, plain', want = TOO_LARGE, opts = { on_answer = pc_says(plain_error('payload_too_large'), 2) } },
+    { name = 'too large for the PC', want = TOO_LARGE, opts = { answer = plain_error('payload_too_large') } },
+    { name = 'clipboard error', want = PC_CLIPBOARD, opts = { answer = plain_error('clipboard_error') } },
+    { name = 'bad request', want = BAD_RESPONSE, opts = { answer = plain_error('bad_request') } },
+    { name = 'bad request, plain', want = BAD_RESPONSE, opts = { on_answer = pc_says(plain_error('bad_request')) } },
+    { name = 'unknown error', want = BAD_RESPONSE, opts = { answer = plain_error('something_new') } },
+    { name = 'unknown plain error', want = BAD_RESPONSE, opts = { on_answer = pc_says(plain_error('something_new')) } },
+    { name = 'answer without ok', want = BAD_RESPONSE, opts = { answer = '{}' } },
+    { name = 'answer is not an object', want = BAD_RESPONSE, opts = { answer = '"ok"' } },
+    { name = 'encrypted garbage', want = BAD_RESPONSE, opts = { answer = 'not-json' } },
+    { name = 'plain garbage', want = BAD_RESPONSE, opts = { on_answer = pc_says('not-json') } },
+    { name = 'empty line', want = BAD_RESPONSE, opts = { on_answer = pc_says('') } },
+    { name = 'no answer to the ping', want = BAD_RESPONSE, opts = { on_answer = pc_says(nil) } },
+    { name = 'no answer to the request', want = BAD_RESPONSE, opts = { on_answer = pc_says(nil, 2) } },
+
+    -- Someone on the network who does not know the token.
+    { name = 'forged ping success', want = BAD_RESPONSE, opts = { on_answer = pc_says('{"ok":true}') } },
+    { name = 'forged success', want = BAD_RESPONSE, opts = { on_answer = pc_says('{"ok":true,"text":"forged"}', 2) } },
+    { name = 'forged clipboard error', want = PC_CLIPBOARD, opts = { on_answer = pc_says(plain_error('clipboard_error'), 2) } },
+    { name = 'old answer to the ping', want = BAD_RESPONSE, opts = { on_answer = pc_says(earlier.pc_lines[1]) } },
+    { name = 'old answer to the request', want = BAD_RESPONSE, opts = { on_answer = pc_says(earlier.pc_lines[2], 2) } },
+    { name = "the phone's own ping", want = BAD_RESPONSE, opts = { on_answer = function(_, _, phone_line) return phone_line end } },
+    {
+      name = "the phone's own request",
+      want = BAD_RESPONSE,
+      opts = { on_answer = function(step, line, phone_line) return step == 2 and phone_line or line end },
+    },
+    {
+      name = 'one character changed',
+      want = BAD_RESPONSE,
+      opts = {
+        on_answer = function(step, line)
+          return step == 1 and line or line:sub(1, 30) .. (line:sub(31, 31) == 'A' and 'B' or 'A') .. line:sub(32)
+        end,
+      },
+    },
+    { name = 'frame cut off', want = BAD_RESPONSE, opts = { on_answer = function(_, line) return line:sub(1, 24) end } },
+    { name = 'frame without contents', want = BAD_RESPONSE, opts = { on_answer = pc_says('FC2:') } },
+    { name = 'frame that is not Base64', want = BAD_RESPONSE, opts = { on_answer = pc_says('FC2:?') } },
+    { name = 'endless answer', want = TOO_LARGE, opts = { on_answer = pc_says(('A'):rep(1398144 + 1)) } },
+    { name = 'longest line, not a frame', want = BAD_RESPONSE, opts = { on_answer = pc_says(('A'):rep(1398144)) } },
   }
-  for idx, c in ipairs(cases) do
-    local chunks = c.resp and { c.resp } or {}
-    local st = create_harness({ locale = c.locale, clipboard = 'hello', response_chunks = chunks })
-    st.commands.send_to_pc()
-    assert_eq(st.messages[1], c.want, 'error case #' .. idx)
-    assert_eq(st.closed_sockets, 1, 'socket closed on error case #' .. idx)
-    assert_eq(st.nf_released, 1, 'lease released on error case #' .. idx)
-    -- Verify token & clipboard never leaked into logs
-    for _, line in ipairs(st.logs) do
-      assert_true(not line:find('secret-token-123', 1, true), 'token leaked in log')
-      assert_true(not line:find('hello', 1, true), 'clipboard text leaked in log')
+  for _, c in ipairs(cases) do
+    for _, lang in ipairs({ 'uk', 'en' }) do
+      for _, command in ipairs({ 'send_to_pc', 'get_from_pc' }) do
+        local o = { locale = lang, clipboard = 'hello' }
+        for k, v in pairs(c.opts) do o[k] = v end
+        local st = create_harness(o)
+        st.commands[command]()
+        local label = c.name .. ' ' .. lang .. ' ' .. command
+        assert_eq(st.messages[1], c.want[lang], 'spoken message: ' .. label)
+        assert_eq(#st.messages, 1, 'speaks once: ' .. label)
+        assert_eq(#st.clipboard_set_calls, 0, 'phone clipboard untouched: ' .. label)
+        assert_eq(st.opened_sockets, 1, 'one connection: ' .. label)
+        assert_eq(st.closed_sockets, 1, 'socket closed: ' .. label)
+        assert_eq(st.nf_released, 1, 'lease released: ' .. label)
+        -- Verify token & clipboard never leaked into logs
+        for _, line in ipairs(st.logs) do
+          assert_true(not line:find('secret-token-123', 1, true), 'token leaked in log')
+          assert_true(not line:find('hello', 1, true), 'clipboard text leaked in log')
+        end
+      end
     end
   end
 
-  local big = create_harness({ locale = 'en', clipboard = string.rep('a', 1024 * 1024 + 10) })
+  -- 1 MiB counts for the whole JSON text. A larger one never leaves the phone.
+  local longest = 1024 * 1024 - #'{"op":"set","text":""}'
+  local big = create_harness({ locale = 'en', clipboard = string.rep('a', longest + 1) })
   big.commands.send_to_pc()
   assert_eq(big.messages[1], 'Text is too large', 'client-side 1 MiB guard')
   assert_eq(big.opened_sockets, 0, 'no socket opened for >1 MiB payload')
+  local fits = create_harness({ locale = 'en', clipboard = string.rep('a', longest) })
+  fits.commands.send_to_pc()
+  assert_eq(fits.messages[1], 'Sent to PC', 'exactly 1 MiB')
+  assert_eq(#fits.requests[2], 1024 * 1024, 'exactly 1 MiB on the PC')
+end
+
+do
+  -- What anyone on the network sees: two frames each way and nothing readable in them.
+  local secrets = { 'secret-token-123', 'phone text', 'PC text', '"op"', '"ok"' }
+  local st = create_harness({ clipboard = 'phone text', answer = '{"ok":true,"text":"PC text"}' })
+  st.commands.send_to_pc()
+  local st2 = create_harness({ answer = '{"ok":true,"text":"PC text"}' })
+  st2.commands.get_from_pc()
+  assert_eq(st2.clipboard, 'PC text', 'text from the PC')
+  for _, lines in ipairs({ st.phone_lines, st.pc_lines, st2.phone_lines, st2.pc_lines }) do
+    assert_eq(#lines, 2, 'two lines each way')
+    for _, line in ipairs(lines) do
+      local frame = crypto.base64_decode(line:match('^FC2:(.+)$'))
+      for _, secret in ipairs(secrets) do
+        assert_true(not line:find(secret, 1, true) and not frame:find(secret, 1, true), secret .. ' is visible on the network')
+      end
+    end
+  end
+end
+
+do
+  -- The shared sample: with the same token and nonces the plugin must send exactly these lines, and
+  -- it must read the PC's lines. server/lan_crypto_test.go does the same with the PC program.
+  local vector = {}
+  for line in io.lines(here .. 'exchange_vector.txt') do
+    local key, value = line:match('^(%w+)=(.-)\r?$')
+    if key then vector[key] = value end
+  end
+  local function from_hex(hex)
+    return (hex:gsub('%x%x', function(byte) return string.char(tonumber(byte, 16)) end))
+  end
+  assert_eq(crypto.sha256(vector.token), from_hex(vector.key), 'sample: key')
+  local st = create_harness({
+    token = vector.token,
+    phone_nonces = { from_hex(vector.nonce1), from_hex(vector.nonce3) },
+    pc_nonces = { from_hex(vector.nonce2), from_hex(vector.nonce4) },
+    ping_answer = vector.json2,
+    answer = vector.json4,
+  })
+  st.commands.get_from_pc()
+  assert_eq(st.phone_lines[1], vector.frame1, 'sample: ping')
+  assert_eq(st.pc_lines[1], vector.frame2, 'sample: answer to the ping')
+  assert_eq(st.phone_lines[2], vector.frame3, 'sample: request')
+  assert_eq(st.pc_lines[2], vector.frame4, 'sample: answer to the request')
+  assert_eq(st.requests[1], vector.json1, 'sample: ping text')
+  assert_eq(st.requests[2], vector.json3, 'sample: request text')
+  assert_eq(st.clipboard, 'Привіт, FlyClip! 🚀\nДругий рядок', 'sample: text on the phone')
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -842,6 +937,22 @@ do
   st_rd_to.commands.get_from_pc()
   assert_eq(st_rd_to.messages[1], 'Connection to PC timed out', 'read timeout EN')
   assert_eq(st_rd_to.closed_sockets, 1, 'socket closed on read timeout')
+
+  -- The ping and the request have 5 seconds each.
+  local st_slow = create_harness({ locale = 'en', clipboard = 'ok', answer_delay_ms = 4500 })
+  st_slow.commands.send_to_pc()
+  assert_eq(st_slow.messages[1], 'Sent to PC', 'slow PC')
+  local st_too_slow = create_harness({ locale = 'en', clipboard = 'ok', answer_delay_ms = 5100 })
+  st_too_slow.commands.send_to_pc()
+  assert_eq(st_too_slow.messages[1], 'Connection to PC timed out', 'too slow PC')
+
+  for _, opt in ipairs({ 'connect_error', 'write_error', 'read_error' }) do
+    local st = create_harness({ locale = 'en', clipboard = 'ok', [opt] = 'java.io.IOException: Broken pipe' })
+    st.commands.send_to_pc()
+    assert_eq(st.messages[1], 'Could not connect to PC', opt)
+    assert_eq(st.closed_sockets, 1, 'socket closed on ' .. opt)
+    assert_eq(st.nf_released, 1, 'lease released on ' .. opt)
+  end
 
   local st_unres = create_harness({ locale = 'uk', unresolved = true })
   st_unres.commands.get_from_pc()
@@ -890,7 +1001,7 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
--- 9. Large payload (256 KiB UTF-8) Base64 & chunked transfer performance check
+-- 9. Large payload (256 KiB UTF-8) & chunked transfer
 
 do
   local chunk_unit = 'Тест123🚀' -- 15 bytes UTF-8
@@ -902,8 +1013,16 @@ do
   })
   st.commands.send_to_pc()
   assert_eq(st.messages[1], 'Sent to PC', '256 KiB payload sent')
-  local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
-  assert_eq(decoded.text, large_text, '256 KiB UTF-8 + emoji exact match')
+  assert_eq(json.decode(st.requests[2]).text, large_text, '256 KiB UTF-8 + emoji exact match')
+
+  local back = create_harness({
+    locale = 'en',
+    answer = json.encode({ ok = true, text = large_text }),
+    read_chunk_size = 5000,
+  })
+  back.commands.get_from_pc()
+  assert_eq(back.messages[1], 'Received from PC', '256 KiB payload received')
+  assert_eq(back.clipboard, large_text, '256 KiB UTF-8 + emoji exact match on the phone')
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -952,8 +1071,7 @@ do
     -- the overlay takes window focus and leaves an open on-screen keyboard alone.
     assert_eq(st.overlay_params.flags, 0x00020030, 'overlay flags: ' .. label)
     assert_eq(st.overlay_params.softInputMode, 1, 'overlay softInputMode: ' .. label)
-    local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
-    assert_eq(decoded.text, clip_text, 'live clipboard sent: ' .. label)
+    assert_eq(json.decode(st.requests[2]).text, clip_text, 'live clipboard sent: ' .. label)
   end
   local sent = { uk = 'Надіслано на ПК', en = 'Sent to PC' }
   each_blocked_send('focus', { clipboard = clip_text, overlay_focus_ticks = 2 }, sent, check_sent)
@@ -1045,7 +1163,7 @@ do
     host = '192.168.1.77',
     port = 8765,
     token = secret_token,
-    response_chunks = { json.encode({ ok = true, text = secret_pc_clip }) .. '\n' },
+    answer = json.encode({ ok = true, text = secret_pc_clip }),
   })
   st_get.commands.get_from_pc()
   assert_eq(st_get.messages[1], 'Received from PC', 'verbose get_from_pc succeeds')
@@ -1146,8 +1264,8 @@ end
 ---------------------------------------------------------------------------------------------------
 -- 12. paste_from_pc: fetch PC clipboard, set phone clipboard, paste once into the input-focused field
 
-local function pc_text_response(text)
-  return { json.encode({ ok = true, text = text }) .. '\n' }
+local function pc_text_answer(text)
+  return json.encode({ ok = true, text = text })
 end
 
 do
@@ -1157,7 +1275,7 @@ do
     local st = create_harness({
       locale = c.locale,
       clipboard = 'old phone text',
-      response_chunks = pc_text_response(pc_text),
+      answer = pc_text_answer(pc_text),
       focused_field = { editable = true },
     })
     st.commands.paste_from_pc()
@@ -1175,8 +1293,7 @@ do
     assert_eq(#st.sleeps, st.sleeps_at_clipboard_set, 'paste success: no sf.sleep after clipboard.set ' .. c.locale)
     assert_eq(st.closed_sockets, 1, 'paste success: socket closed ' .. c.locale)
     assert_eq(st.nf_released, 1, 'paste success: lease released ' .. c.locale)
-    local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
-    assert_eq(decoded.op, 'get', 'paste_from_pc sends op=get ' .. c.locale)
+    assert_eq(st.requests[2], '{"op":"get"}', 'paste_from_pc sends op=get ' .. c.locale)
   end
 end
 
@@ -1191,7 +1308,7 @@ do
   for _, c in ipairs(cases) do
     for _, l in ipairs({ { locale = 'uk', want = 'Отримано з ПК, поля введення немає' },
                          { locale = 'en', want = 'Received from PC, no text field' } }) do
-      local o = { locale = l.locale, clipboard = 'old', response_chunks = pc_text_response('from pc') }
+      local o = { locale = l.locale, clipboard = 'old', answer = pc_text_answer('from pc') }
       for k, v in pairs(c.opts) do o[k] = v end
       local st = create_harness(o)
       st.commands.paste_from_pc()
@@ -1223,7 +1340,7 @@ do
   }
   for _, c in ipairs(cases) do
     for _, l in ipairs({ { locale = 'uk', want = c.uk }, { locale = 'en', want = c.en } }) do
-      local o = { locale = l.locale, clipboard = 'old', response_chunks = pc_text_response('from pc') }
+      local o = { locale = l.locale, clipboard = 'old', answer = pc_text_answer('from pc') }
       for k, v in pairs(c.opts) do o[k] = v end
       local st = create_harness(o)
       st.commands.paste_from_pc()
@@ -1247,7 +1364,7 @@ do
       local st = create_harness({
         locale = l.locale,
         clipboard = 'old',
-        response_chunks = pc_text_response('from pc'),
+        answer = pc_text_answer('from pc'),
         focused_field = c.field,
       })
       st.commands.paste_from_pc()
@@ -1263,15 +1380,15 @@ end
 do
   -- Same messages as get_from_pc for empty PC clipboard, token, network and server errors; no paste attempted.
   local cases = {
-    { opts = { response_chunks = { '{"ok":true,"text":""}\n' } }, uk = 'Буфер ПК порожній', en = 'PC clipboard is empty' },
-    { opts = { response_chunks = { '{"ok":false,"error":"unauthorized"}\n' } }, uk = 'Невірний токен доступу', en = 'Invalid access token' },
-    { opts = { response_chunks = { '{"ok":false,"error":"clipboard_error"}\n' } }, uk = 'Помилка буфера обміну на ПК', en = 'PC clipboard error' },
-    { opts = { response_chunks = { 'not-json\n' } }, uk = 'Некоректна відповідь сервера ПК', en = 'Invalid response from PC' },
+    { opts = { answer = '{"ok":true,"text":""}' }, uk = 'Буфер ПК порожній', en = 'PC clipboard is empty' },
+    { opts = { pc_token = 'another token' }, uk = 'Невірний токен доступу', en = 'Invalid access token' },
+    { opts = { answer = '{"ok":false,"error":"clipboard_error"}' }, uk = 'Помилка буфера обміну на ПК', en = 'PC clipboard error' },
+    { opts = { answer = 'not-json' }, uk = 'Некоректна відповідь сервера ПК', en = 'Invalid response from PC' },
     { opts = { finish_connect_error = 'java.net.ConnectException: Connection refused' }, uk = 'Не вдалося підключитися до ПК', en = 'Could not connect to PC' },
     { opts = { connect_hang = true }, uk = 'Час очікування підключення до ПК вичерпано', en = 'Connection to PC timed out' },
     { opts = { host = '   ' }, uk = 'Вкажіть IP ПК і токен у налаштуваннях FlyClip', en = 'Set PC IP and token in FlyClip settings' },
     { opts = { no_java = true }, uk = 'Плагіну FlyClip потрібен дозвіл java', en = 'FlyClip requires the java permission' },
-    { opts = { clipboard_set_error = 'This script needs the clipboard permission', response_chunks = pc_text_response('from pc') }, uk = 'Плагіну FlyClip потрібен дозвіл clipboard', en = 'FlyClip requires the clipboard permission' },
+    { opts = { clipboard_set_error = 'This script needs the clipboard permission', answer = pc_text_answer('from pc') }, uk = 'Плагіну FlyClip потрібен дозвіл clipboard', en = 'FlyClip requires the clipboard permission' },
   }
   for idx, c in ipairs(cases) do
     for _, l in ipairs({ { locale = 'uk', want = c.uk }, { locale = 'en', want = c.en } }) do
@@ -1303,7 +1420,7 @@ do
     local st
     st = create_harness({
       locale = l.locale,
-      response_chunks = pc_text_response('from pc'),
+      answer = pc_text_answer('from pc'),
       focused_field = { editable = true },
       on_sleep = function()
         if not triggered then
@@ -1327,7 +1444,7 @@ do
   local st = create_harness({
     verbose_log = true,
     token = secret_token,
-    response_chunks = pc_text_response(secret_text),
+    answer = pc_text_answer(secret_text),
     focused_field = { editable = true },
   })
   st.commands.paste_from_pc()
@@ -1339,7 +1456,7 @@ do
   assert_true(joined:find(secret_text, 1, true) == nil, 'PRIVACY: text must never appear in paste_from_pc logs')
 
   local st_quiet = create_harness({
-    response_chunks = pc_text_response(secret_text),
+    answer = pc_text_answer(secret_text),
     focused_field = { editable = false },
   })
   st_quiet.commands.paste_from_pc()
