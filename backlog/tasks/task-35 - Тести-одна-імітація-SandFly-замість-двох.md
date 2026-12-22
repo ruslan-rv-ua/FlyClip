@@ -1,13 +1,13 @@
 ---
 id: TASK-35
 title: 'Тести: одна імітація SandFly замість двох'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T18:23:56Z'
-updated_date: '2026-12-22T22:18:32Z'
+updated_date: '2026-12-22T22:21:54Z'
 field_updated_at:
-  status: '2026-12-22T21:46:02.689Z'
+  status: '2026-12-22T22:21:54.740Z'
   assignee: '2026-12-22T21:46:02.689Z'
   content: '2026-12-22T22:18:32.832Z'
 labels:
@@ -43,6 +43,9 @@ workflow_history:
     checked: {ac: [1, 2, 3, 5, 6], dod: [1]}
   - at: '2026-12-22T22:18:32Z'
     checked: {ac: [4]}
+  - at: '2026-12-22T22:21:54Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
