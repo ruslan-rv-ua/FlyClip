@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -274,8 +275,10 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 		wrongPIN,
 		urlQuerySecret,
 	}
+	// The random port of a connection may have the digits of a PIN.
+	searched := regexp.MustCompile(`127\.0\.0\.1:\d{1,5}\b`).ReplaceAllString(fullLog, "127.0.0.1:port")
 	for _, secret := range forbidden {
-		if strings.Contains(fullLog, secret) {
+		if strings.Contains(searched, secret) {
 			t.Errorf("PRIVACY VIOLATION: log contains secret %q!\nLog:\n%s", secret, fullLog)
 		}
 	}
