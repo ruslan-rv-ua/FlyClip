@@ -1,4 +1,5 @@
 ---
+updated_date: '2026-12-22T10:39:30Z'
 id: decision-7
 title: >-
   Читання буфера обміну на Android 10+ у flyclip.lua через короткий невидимий
@@ -20,17 +21,26 @@ status: accepted
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-Реалізувати в sandfly-plugin/flyclip.lua трирівневе читання буфера Android (read_android_clipboard) за допомогою вже наявного дозволу java, без потреби в Shizuku чи ручних діях користувача:
+Реалізувати в sandfly-plugin/flyclip.lua дворівневе читання буфера Android (read_android_clipboard) за допомогою вже наявного дозволу java, без потреби в Shizuku чи ручних діях користувача:
 1. Швидкий шлях: спочатку викликати sf.clipboard.get() напряму — це перевіряє наявність дозволу clipboard у SandFly і за 0 мс повертає текст на Android <= 9 або коли вікно/оверлей SandFly уже має фокус.
-2. Короткий невидимий фокус-оверлей для Android 10+: якщо sf.clipboard.get() повернув nil або порожній рядок, на головному UI-потоці через Handler(Looper.getMainLooper()):post(java.proxy('java.lang.Runnable', ...)) додати у WindowManager (SandFlyService:getInstance():getSystemService('window')) прозорий View розміром 1x1 піксель типу TYPE_ACCESSIBILITY_OVERLAY (PixelFormat.TRANSLUCENT, alpha = 0, IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, FLAG_NOT_TOUCHABLE | FLAG_NOT_TOUCH_MODAL, без FLAG_NOT_FOCUSABLE). Спочатку пробувати з FLAG_ALT_FOCUSABLE_IM (щоб не смикати відкриту екранну клавіатуру при overKeyboard = true), а якщо потрібний стандартний фокус — через updateViewLayout скидати FLAG_ALT_FOCUSABLE_IM (як у ClipboardHistoryOverlay). Очікувати фокус неблокуюче через sf.sleep(25) (що звільняє synchronized(state.mainState) і потік скриптів). Щойно sf.clipboard.get() повертає текст, або 2 опитування з підтвердженим hasWindowFocus() фіксують справді порожній буфер, або минає таймаут 450 мс — гарантовано видаляти View через wm:removeView на головному потоці й дочікуватися завершення Runnable перед TCP-запитом.
-3. Резерв через ClipboardHistory: лише якщо оверлей не зміг отримати віконний фокус (confirmed_empty == false), брати найновіший запис із io.github.aaron_gh.sandfly.utils.ClipboardHistory:entries(service) через ASCII-місток StandardCharsets.UTF_8 -> android.util.Base64 -> base64_decode (для збереження UTF-8 та емодзі через LuaJava). Якщо ж живий фокус був отриманий і буфер порожній — застарілу історію не відправляти.
+2. Короткий невидимий фокус-оверлей для Android 10+: якщо sf.clipboard.get() повернув nil або порожній рядок, на головному UI-потоці через Handler(Looper.getMainLooper()):post(java.proxy('java.lang.Runnable', ...)) додати у WindowManager (SandFlyService:getInstance():getSystemService('window')) прозорий View розміром 1x1 піксель типу TYPE_ACCESSIBILITY_OVERLAY (PixelFormat.TRANSLUCENT, alpha = 0, IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, FLAG_NOT_TOUCHABLE | FLAG_NOT_TOUCH_MODAL | FLAG_ALT_FOCUSABLE_IM, SOFT_INPUT_STATE_UNCHANGED, без FLAG_NOT_FOCUSABLE). FLAG_ALT_FOCUSABLE_IM не заважає вікну отримати фокус, але не дає йому стати ціллю екранної клавіатури, тож відкрита клавіатура лишається на місці (команди мають overKeyboard = true). Після показу вікно не змінюється.
+   Кожні 25 мс (sf.sleep(25) звільняє synchronized(state.mainState) і потік скриптів) перевіряти hasWindowFocus() і читати sf.clipboard.get(). Читання закінчується, щойно є текст, або коли два опитування поспіль із фокусом не дали тексту (буфер справді порожній), або коли за 450 мс фокус не прийшов. Потім видалити View через wm:removeView на головному потоці й дочекатися цього (до 200 мс) перед TCP-запитом.
+
+На ПК іде лише щойно прочитаний буфер. Якщо прочитати його не вдалося, команда нічого не надсилає і називає причину: «Буфер обміну порожній» — лише коли вікно мало фокус, а тексту не було; «Плагіну FlyClip потрібен дозвіл java» — коли цього дозволу немає; «Не вдалося прочитати буфер обміну» — в усіх інших випадках.
+
+Докладний журнал плагіна (VERBOSE_LOG) записує кроки читання: вікно показано, фокус отримано чи втрачено, чим закінчилося, вікно прибрано — з мілісекундами від початку й без тексту буфера. Причина невдачі пишеться як попередження завжди.
+
+Оновлено 2026-12-22 (TASK-8): до цього, у v0.1.0, були ще запасне читання з ClipboardHistory і перемикання на повний фокус; чому їх прибрано — у розділі Alternatives, пункти 4 і 5.
 <!-- SECTION:DECISION:END -->
 
 ## Consequences
 
 <!-- SECTION:CONSEQUENCES:BEGIN -->
-Плюси: команда «Надіслати на ПК» працює з будь-якого застосунку на Android 10–16 за ~25–50 мс без Shizuku та без ручного відкриття «Історії буфера обміну». Завдяки IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS оверлей не створює кореневого AccessibilityNodeInfo, тому SandFly не озвучує появу/закриття вікна, не збиває фокус доступності в поточному застосунку й не вмикає inSandFly. Дочікування завершення обох Runnable-проксі дозволяє ScriptProxyGuard штатно вивантажувати onDemand-скрипт через ~2 с після команди (0% витрати батареї у фоні). Набір дозволів плагіна не змінюється (clipboard, speech, java).
-Обмеження: плагін покладається на публічний SandFlyService.getInstance() для отримання Context сервісу при створенні TYPE_ACCESSIBILITY_OVERLAY (загорнуто в pcall із безпечним fallback).
+Плюси: команда «Надіслати на ПК» працює з будь-якого застосунку на Android 10–16 за ~25–50 мс без Shizuku та без ручного відкриття «Історії буфера обміну». Завдяки IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS оверлей не створює кореневого AccessibilityNodeInfo, тому SandFly не озвучує появу/закриття вікна, не збиває фокус доступності в поточному застосунку й не вмикає inSandFly. Дочікування завершення обох Runnable-проксі дозволяє ScriptProxyGuard штатно вивантажувати onDemand-скрипт через ~2 с після команди (0% витрати батареї у фоні). Нових дозволів для читання буфера не потрібно: вистачає clipboard і java. На ПК не може потрапити старий текст, якого користувач не чекає.
+
+Обмеження:
+- Плагін покладається на публічний SandFlyService.getInstance() для отримання Context сервісу при створенні TYPE_ACCESSIBILITY_OVERLAY (загорнуто в pcall). Якщо його не стане або на якійсь прошивці вікно не отримає фокус, «Надіслати на ПК» скаже «Не вдалося прочитати буфер обміну», а причина буде в журналі плагіна.
+- Якщо екран вимкнеться саме тоді, коли вікно показано (зазвичай це десятки мілісекунд), SandFly одразу вивантажить скрипт, і прибрати вікно буде нікому: воно триматиме фокус, доки SandFly не перезапуститься. Це видно з коду SandFly (ScriptManager.setScreenOn, ScriptRuntime.close), на телефоні не перевірено.
 <!-- SECTION:CONSEQUENCES:END -->
 
 ## Alternatives
@@ -39,5 +49,7 @@ status: accepted
 1. Вимагати встановлення й запуску Shizuku (ShizukuClipboard) для фонового перехоплення копіювань — відхилено, бо різко ускладнює перше налаштування для звичайних користувачів.
 2. Просити користувача щоразу відкривати «Історію буфера обміну» SandFly перед відправкою тексту на ПК — відхилено як незручний ручний обхідний шлях.
 3. Завжди читати лише ClipboardHistory.entries(service) без тимчасового оверлею — відхилено, бо без Shizuku тексти, скопійовані кнопкою «Копіювати» в інших програмах, туди не потрапляють, а при справді порожньому системному буфері на ПК відправлявся б старий запис з історії.
+4. Запасне читання найновішого запису ClipboardHistory, коли вікно не показалося або не отримало фокус (було у v0.1.0) — прибрано в TASK-8. Без Shizuku в історії немає того, що скопійовано кнопкою «Копіювати» в інших програмах, а тексти, позначені як чутливі (паролі), вона пропускає. Тож на ПК міг мовчки піти старий текст; краще сказати, що прочитати буфер не вдалося. Схожий запасний шлях (ClipboardHistory.current) автор SandFly відхилив для sf.clipboard.get() в issue #381. До того ж ClipboardHistory — внутрішній клас SandFly, який можуть перейменувати: пакети SandFly уже перейменовували 2026-12-02.
+5. Перемикання на «повний» фокус: якщо тексту немає, через updateViewLayout прибрати FLAG_ALT_FOCUSABLE_IM і поставити SOFT_INPUT_STATE_ALWAYS_HIDDEN (було у v0.1.0) — прибрано в TASK-8. За кодом AOSP (WindowState.canReceiveKeys) FLAG_ALT_FOCUSABLE_IM на віконний фокус не впливає, лише на взаємодію вікна з екранною клавіатурою, а ALWAYS_HIDDEN міг сховати відкриту клавіатуру, зокрема щоразу, коли буфер порожній. Доказів, що перемикання колись було потрібне, немає. Якщо журнал із телефона покаже, що фокус не приходить, його можна повернути як запас після 150 мс без фокуса, але без SOFT_INPUT_STATE_ALWAYS_HIDDEN.
 <!-- SECTION:ALTERNATIVES:END -->
 
