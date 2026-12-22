@@ -6,11 +6,14 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 )
 
-const shutdownTimeout = 5 * time.Second
+// shutdownTimeout is how long the exit waits for requests in progress. FlyClip must be gone within
+// 5 seconds, and the rest of the exit needs a moment too.
+const shutdownTimeout = 4 * time.Second
 
 var version = "dev"
 
@@ -102,21 +105,22 @@ func main() {
 		fatalError(cfg.Language, fmt.Sprintf("init pairing service failed: %v", err), "error.lan_start", cfg.LANPort, err)
 	}
 
-	lanMgr, err := NewLANManager(store.Token, NewWindowsClipboard())
+	lan, err := StartLANServer(LANServerConfig{
+		Port:          cfg.LANPort,
+		TokenProvider: store.Token,
+		Clipboard:     NewWindowsClipboard(),
+		HTTPHandler:   pairingSvc.Handler(),
+		Logger:        logger,
+	})
 	if err != nil {
-		fatalError(cfg.Language, fmt.Sprintf("init LAN manager failed: %v", err), "error.lan_start", cfg.LANPort, err)
-	}
-	lanMgr.SetLogger(logger)
-	lanMgr.SetHTTPHandler(pairingSvc.Handler())
-	if err := lanMgr.Start(ctx, cfg.LANPort); err != nil {
-		fatalError(cfg.Language, fmt.Sprintf("bind LAN TCP port %d failed: %v", cfg.LANPort, err), "error.lan_start", cfg.LANPort, err)
+		fatalError(cfg.Language, fmt.Sprintf("start LAN server failed: %v", err), "error.lan_start", cfg.LANPort, err)
 	}
 
 	var tray *WindowsTray
 	webUI, err := NewWebUIServer(WebUIConfig{
 		Store:       store,
 		Localizer:   loc,
-		LANSwitcher: lanMgr,
+		LANSwitcher: lan,
 		Pairing:     pairingSvc,
 		Logger:      logger,
 		Version:     version,
@@ -129,13 +133,13 @@ func main() {
 		Autostart: autostart,
 	})
 	if err != nil {
-		shutServers(lanMgr, nil)
+		shutServers(lan, nil)
 		fatalError(cfg.Language, fmt.Sprintf("init Web UI failed: %v", err), "error.ui_start", cfg.UIPort, err)
 	}
 
 	uiURL, err := webUI.Start(cfg.UIPort)
 	if err != nil {
-		shutServers(lanMgr, nil)
+		shutServers(lan, nil)
 		fatalError(cfg.Language, fmt.Sprintf("bind Web UI 127.0.0.1:%d failed: %v", cfg.UIPort, err), "error.ui_start", cfg.UIPort, err)
 	}
 
@@ -167,7 +171,7 @@ func main() {
 		},
 	})
 	if err != nil {
-		shutServers(lanMgr, webUI)
+		shutServers(lan, webUI)
 		fatalError(cfg.Language, fmt.Sprintf("init Windows tray failed: %v", err), "error.tray_start", err)
 	}
 
@@ -187,7 +191,7 @@ func main() {
 	})
 
 	logger.Infof("shutdown: stopping servers")
-	shutServers(lanMgr, webUI)
+	shutServers(lan, webUI)
 	if trayErr != nil {
 		fatalError(store.Get().Language, fmt.Sprintf("Windows tray runtime error: %v", trayErr), "error.tray_start", trayErr)
 	}
@@ -215,13 +219,15 @@ func openActivityLogFile(logger *ActivityLogger, openPath func(string) error) er
 	return nil
 }
 
-func shutServers(lanMgr *LANManager, webUI *WebUIServer) {
-	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+// shutServers stops both servers at the same time, so that neither uses up the time of the other.
+// Without a settings page, webUI is nil.
+func shutServers(lan *LANServer, webUI *WebUIServer) {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	var stopping sync.WaitGroup
+	stopping.Go(func() { _ = lan.Shutdown(ctx) })
 	if webUI != nil {
-		_ = webUI.Shutdown(shutCtx)
+		stopping.Go(func() { _ = webUI.Shutdown(ctx) })
 	}
-	if lanMgr != nil {
-		_ = lanMgr.Shutdown(shutCtx)
-	}
+	stopping.Wait()
 }

@@ -11,6 +11,9 @@
 //   - portability (moving FlyClip.exe + data\), single-instance relaunch, and no traces in
 //     %APPDATA%, %LOCALAPPDATA% or HKCU\Software.
 //
+// They also check that phones connected to FlyClip delay neither a change of the LAN port nor the
+// exit (TASK-28).
+//
 // Side effects to expect while the suite runs:
 //   - the Windows clipboard is overwritten (text content is restored afterwards);
 //   - Windows Defender Firewall may ask about build\e2e\primary\FlyClip.exe and

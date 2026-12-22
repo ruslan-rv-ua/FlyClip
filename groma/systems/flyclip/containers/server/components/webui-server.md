@@ -21,5 +21,5 @@ Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict securit
 | [server/webui.go](../../../../../../server/webui.go) | [server/config.go](../../../../../../server/config.go) | Reads and updates configuration | Go (ConfigStore) |
 | [server/webui.go](../../../../../../server/webui.go) | [server/i18n.go](../../../../../../server/i18n.go) | Translates UI strings | Go (Localizer) |
 | [server/webui.go](../../../../../../server/webui.go) | [server/netinfo.go](../../../../../../server/netinfo.go) | Detects LAN addresses | Go (DetectLANNetworkInfo) |
-| [server/webui.go](../../../../../../server/webui.go) | [server/lan_manager.go](../../../../../../server/lan_manager.go) | Rebinds LAN port | Go (LANPortSwitcher) |
 | [server/webui.go](../../../../../../server/webui.go) | [server/tray_icon.go](../../../../../../server/tray_icon.go) | Refreshes tray labels | Go callback (OnLanguageChanged) |
+| [server/webui.go](../../../../../../server/webui.go) | [server/lan.go](../../../../../../server/lan.go) | Rebinds LAN port | Go (LANPortSwitcher) |

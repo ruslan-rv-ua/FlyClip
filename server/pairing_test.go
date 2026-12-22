@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -458,29 +457,13 @@ func TestResolvePhoneRequestHost(t *testing.T) {
 	}
 }
 
-func TestPairingEndToEndOverLANManagerTCP(t *testing.T) {
+func TestPairingEndToEndOverLANPort(t *testing.T) {
 	svc, store := newTestPairing(t, "uk", "6104", nil)
-	clip := &mockClipboard{text: "hello-lan"}
-
-	mgr, err := NewLANManager(store.Token, clip)
-	if err != nil {
-		t.Fatalf("NewLANManager: %v", err)
-	}
-	mgr.listenHost = "127.0.0.1"
-	mgr.SetHTTPHandler(svc.Handler())
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := mgr.Start(ctx, 0); err != nil {
-		t.Fatalf("mgr.Start: %v", err)
-	}
-	defer func() {
-		shutCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer shutCancel()
-		_ = mgr.Shutdown(shutCtx)
-	}()
-
-	addr := fmt.Sprintf("127.0.0.1:%d", mgr.Port())
+	addr, _ := startTestLANServer(t, LANServerConfig{
+		TokenProvider: store.Token,
+		Clipboard:     &mockClipboard{text: "hello-lan"},
+		HTTPHandler:   svc.Handler(),
+	})
 	baseURL := "http://" + addr
 	client := &http.Client{Timeout: 3 * time.Second}
 

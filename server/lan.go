@@ -18,7 +18,13 @@ import (
 const (
 	defaultConnTimeout     = 5 * time.Second // for each of the two steps of an exchange
 	defaultMaxPayloadBytes = 1 << 20         // 1 MiB of JSON inside a frame
+
+	minAcceptRetryDelay = 5 * time.Millisecond
+	maxAcceptRetryDelay = time.Second
 )
+
+// ErrLANPortBind indicates that the requested LAN TCP port can't be opened.
+var ErrLANPortBind = errors.New("bind LAN TCP port")
 
 var (
 	errPayloadTooLarge = errors.New("frame payload too large")
@@ -35,28 +41,23 @@ var (
 	}
 )
 
-const forbiddenHTTPResponse = "HTTP/1.1 403 Forbidden\r\n" +
-	"Content-Type: text/plain; charset=utf-8\r\n" +
-	"Connection: close\r\n" +
-	"Content-Length: 9\r\n" +
-	"\r\n" +
-	"Forbidden"
-
-// LANServerConfig configures a LANServer instance.
+// LANServerConfig configures a LANServer. TokenProvider, Clipboard and HTTPHandler are required.
 type LANServerConfig struct {
-	Addr            string
+	Host            string // empty means all addresses of the PC; tests use "127.0.0.1"
+	Port            int    // 0 means any free port
 	TokenProvider   func() string
 	Clipboard       Clipboard
-	HTTPHandler     http.Handler
+	HTTPHandler     http.Handler // the page that transfers the plugin over Wi-Fi
 	Logger          *ActivityLogger
 	ConnTimeout     time.Duration
 	MaxPayloadBytes int
 }
 
-// LANServer serves the single LAN TCP port, multiplexing encrypted clipboard exchanges
-// and optional temporary HTTP pairing requests via bufio.Reader.Peek.
+// LANServer serves the one port that FlyClip opens in the local network. A connection to it is
+// either a clipboard exchange or a request for the Wi-Fi transfer page. The port can change while
+// FlyClip runs; nothing else depends on it, so connections from any port are served the same way.
 type LANServer struct {
-	addr            string
+	host            string
 	tokenProvider   func() string
 	clipboard       Clipboard
 	httpHandler     http.Handler
@@ -64,113 +65,140 @@ type LANServer struct {
 	connTimeout     time.Duration
 	maxPayloadBytes int
 
-	mu       sync.Mutex
+	switching sync.Mutex     // held for a whole port change: they go one at a time
+	running   sync.WaitGroup // accept loops and connections, of all ports
+
+	mu       sync.Mutex // guards the fields below; never held while waiting for a phone or for commit
 	listener net.Listener
-	wg       sync.WaitGroup
+	closed   bool
 }
 
-// NewLANServer constructs a LANServer with safe defaults.
-func NewLANServer(cfg LANServerConfig) (*LANServer, error) {
-	if cfg.TokenProvider == nil {
-		return nil, errors.New("LANServer requires TokenProvider")
+// StartLANServer opens the port and serves it until Shutdown.
+func StartLANServer(cfg LANServerConfig) (*LANServer, error) {
+	if cfg.TokenProvider == nil || cfg.Clipboard == nil || cfg.HTTPHandler == nil {
+		return nil, errors.New("LANServer requires TokenProvider, Clipboard and HTTPHandler")
 	}
-	if cfg.Clipboard == nil {
-		return nil, errors.New("LANServer requires Clipboard")
-	}
-	timeout := cfg.ConnTimeout
-	if timeout <= 0 {
-		timeout = defaultConnTimeout
-	}
-	maxBytes := cfg.MaxPayloadBytes
-	if maxBytes <= 0 {
-		maxBytes = defaultMaxPayloadBytes
-	}
-	addr := cfg.Addr
-	if addr == "" {
-		addr = fmt.Sprintf(":%d", DefaultLANPort)
-	}
-	return &LANServer{
-		addr:            addr,
+	s := &LANServer{
+		host:            cfg.Host,
 		tokenProvider:   cfg.TokenProvider,
 		clipboard:       cfg.Clipboard,
 		httpHandler:     cfg.HTTPHandler,
 		logger:          cfg.Logger,
-		connTimeout:     timeout,
-		maxPayloadBytes: maxBytes,
-	}, nil
-}
-
-// ListenAndServe binds the configured TCP address and serves until ctx is cancelled or Shutdown is called.
-func (s *LANServer) ListenAndServe(ctx context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+		connTimeout:     cfg.ConnTimeout,
+		maxPayloadBytes: cfg.MaxPayloadBytes,
+	}
+	if s.connTimeout <= 0 {
+		s.connTimeout = defaultConnTimeout
+	}
+	if s.maxPayloadBytes <= 0 {
+		s.maxPayloadBytes = defaultMaxPayloadBytes
+	}
+	ln, err := s.listen(cfg.Port)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.addr, err)
+		return nil, err
 	}
-	return s.Serve(ctx, ln)
+	s.setListener(ln)
+	return s, nil
 }
 
-// Serve accepts connections from ln until ctx is cancelled or Shutdown is called.
-func (s *LANServer) Serve(ctx context.Context, ln net.Listener) error {
-	s.mu.Lock()
-	s.listener = ln
-	s.mu.Unlock()
+// SwitchPort changes the port: it opens newPort, runs commit, which saves the settings, and only
+// then closes the old port. If newPort can't be opened or commit fails, the old port stays open.
+// Connections to the old port are served to their end, and nothing here waits for them.
+// It reports whether the port has changed; for the current port it only runs commit.
+func (s *LANServer) SwitchPort(newPort int, commit func() error) (bool, error) {
+	s.switching.Lock()
+	defer s.switching.Unlock()
 
-	serveDone := make(chan struct{})
-	defer close(serveDone)
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = ln.Close()
-		case <-serveDone:
-		}
-	}()
-
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				s.wg.Wait()
-				return nil
-			}
-			s.logger.Errorf("lan: listener accept failed on %s: %v", s.addr, err)
-			s.wg.Wait()
-			return fmt.Errorf("accept connection: %w", err)
-		}
-
-		s.wg.Add(1)
-		go func(c net.Conn) {
-			defer s.wg.Done()
-			s.handleConn(c)
-		}(conn)
+	if newPort == s.port() {
+		return false, commit()
 	}
+	ln, err := s.listen(newPort)
+	if err != nil {
+		s.logger.Errorf("lan: failed to bind new TCP port %d: %v", newPort, err)
+		return false, err
+	}
+	if err := commit(); err != nil {
+		_ = ln.Close()
+		return false, err
+	}
+	return s.setListener(ln), nil
 }
 
-// Shutdown closes the active listener and waits for in-flight connections to finish
-// or until ctx expires.
+// Shutdown closes the port and waits for the connections in progress, but only as long as ctx
+// allows. It does not wait for a port change: that one can't open a port any more.
 func (s *LANServer) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
-	ln := s.listener
+	s.closed = true
+	_ = s.listener.Close()
 	s.mu.Unlock()
 
-	if ln != nil {
-		_ = ln.Close()
-	}
-
-	done := make(chan struct{})
+	finished := make(chan struct{})
 	go func() {
-		s.wg.Wait()
-		close(done)
+		s.running.Wait()
+		close(finished)
 	}()
-
 	select {
-	case <-done:
+	case <-finished:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
+func (s *LANServer) listen(port int) (net.Listener, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", s.host, port))
+	if err != nil {
+		return nil, fmt.Errorf("%w %d: %w", ErrLANPortBind, port, err)
+	}
+	return ln, nil
+}
+
+func (s *LANServer) port() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listener.Addr().(*net.TCPAddr).Port
+}
+
+// setListener makes ln the open port and closes the one before. After Shutdown it closes ln instead
+// and returns false.
+func (s *LANServer) setListener(ln net.Listener) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		_ = ln.Close()
+		return false
+	}
+	s.running.Go(func() { s.accept(ln) })
+	if s.listener != nil {
+		_ = s.listener.Close()
+	}
+	s.listener = ln
+	return true
+}
+
+// accept serves the connections to ln until ln is closed. After any other error it tries again, so
+// that FlyClip is not left without its port.
+func (s *LANServer) accept(ln net.Listener) {
+	var delay time.Duration
+	for {
+		conn, err := ln.Accept()
+		if err == nil {
+			delay = 0
+			s.running.Go(func() { s.handleConn(conn) })
+			continue
+		}
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if delay == 0 { // one line for the whole series of failures
+			s.logger.Errorf("lan: failed to accept a connection on %s, trying again: %v", ln.Addr(), err)
+		}
+		delay = min(max(2*delay, minAcceptRetryDelay), maxAcceptRetryDelay)
+		time.Sleep(delay)
+	}
+}
+
+// handleConn serves one connection, whichever port it came from, and closes it.
 func (s *LANServer) handleConn(conn net.Conn) {
 	clientAddr := remoteAddrString(conn.RemoteAddr())
 	if err := conn.SetDeadline(time.Now().Add(s.connTimeout)); err != nil {
@@ -194,7 +222,7 @@ func (s *LANServer) handleConn(conn net.Conn) {
 	}
 
 	if isHTTP {
-		s.handleHTTPConn(conn, br, clientAddr)
+		s.handleHTTPConn(conn, br)
 		return
 	}
 
@@ -202,14 +230,7 @@ func (s *LANServer) handleConn(conn net.Conn) {
 	s.handleExchange(conn, br, clientAddr)
 }
 
-func (s *LANServer) handleHTTPConn(conn net.Conn, br *bufio.Reader, clientAddr string) {
-	if s.httpHandler == nil {
-		s.logger.Warnf("lan: client=%s HTTP request rejected (403 Forbidden)", clientAddr)
-		_, _ = io.WriteString(conn, forbiddenHTTPResponse)
-		_ = conn.Close()
-		return
-	}
-
+func (s *LANServer) handleHTTPConn(conn net.Conn, br *bufio.Reader) {
 	// Reset overall deadline and let http.Server enforce per-phase timeouts.
 	_ = conn.SetDeadline(time.Time{})
 

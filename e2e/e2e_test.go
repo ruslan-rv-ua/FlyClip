@@ -85,6 +85,9 @@ func TestE2E(t *testing.T) {
 
 	t.Run("sync", func(t *testing.T) { runSyncTests(t, primary) })
 
+	// From here on primary has another LAN port, so the steps below check that one.
+	t.Run("port_change", func(t *testing.T) { runPortChangeTests(t, primary) })
+
 	var plugin []byte
 	var lanIP string
 	t.Run("pairing", func(t *testing.T) { plugin, lanIP = runPairingTests(t, primary) })
@@ -277,62 +280,77 @@ type lanResponse struct {
 	Error string  `json:"error,omitempty"`
 }
 
+// lanCall runs a whole exchange on a connection of its own.
 func lanCall(addr string, req lanRequest) (lanResponse, error) {
-	conn, err := dialLAN(addr)
+	phone, err := dialPhone(addr, req.Token)
 	if err != nil {
 		return lanResponse{}, err
 	}
-	defer conn.Close()
-
-	key := sha256.Sum256([]byte(req.Token))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return lanResponse{}, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return lanResponse{}, err
-	}
-	var prev []byte // nonce of the frame before, in either direction
-	call := func(req lanRequest) (lanResponse, error) {
-		payload, err := json.Marshal(req)
-		if err != nil {
-			return lanResponse{}, err
-		}
-		nonce := make([]byte, gcm.NonceSize())
-		_, _ = rand.Read(nonce)
-		frame := "FC2:" + base64.StdEncoding.EncodeToString(gcm.Seal(bytes.Clone(nonce), nonce, payload, prev)) + "\n"
-		line, err := conn.exchange([]byte(frame))
-		if err != nil {
-			return lanResponse{}, err
-		}
-		answer := strings.TrimRight(string(line), "\r\n")
-		if encoded, ok := strings.CutPrefix(answer, "FC2:"); ok {
-			sealed, err := base64.StdEncoding.DecodeString(encoded)
-			if err != nil || len(sealed) < len(nonce) {
-				return lanResponse{}, fmt.Errorf("bad frame %q", truncate(answer, 200))
-			}
-			plain, err := gcm.Open(nil, sealed[:len(nonce)], sealed[len(nonce):], nonce)
-			if err != nil {
-				return lanResponse{}, fmt.Errorf("decrypt the answer: %w", err)
-			}
-			prev = sealed[:len(nonce)]
-			answer = string(plain)
-		} else if strings.Contains(answer, `"ok":true`) {
-			return lanResponse{}, fmt.Errorf("unencrypted answer %q", truncate(answer, 200))
-		}
-		var resp lanResponse
-		if err := json.Unmarshal([]byte(answer), &resp); err != nil {
-			return lanResponse{}, fmt.Errorf("decode response %q: %w", truncate(answer, 200), err)
-		}
-		return resp, nil
-	}
-
-	resp, err := call(lanRequest{Op: "ping"})
+	defer phone.Close()
+	resp, err := phone.call(lanRequest{Op: "ping"})
 	if err != nil || !resp.OK || req.Op == "ping" {
 		return resp, err
 	}
-	return call(req)
+	return phone.call(req)
+}
+
+// lanPhone is the phone's side of one exchange.
+type lanPhone struct {
+	*lanConn
+	gcm  cipher.AEAD
+	prev []byte // nonce of the frame before, in either direction
+}
+
+func dialPhone(addr, token string) (*lanPhone, error) {
+	key := sha256.Sum256([]byte(token))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialLAN(addr)
+	if err != nil {
+		return nil, err
+	}
+	return &lanPhone{lanConn: conn, gcm: gcm}, nil
+}
+
+// call sends one encrypted request and returns the decrypted answer.
+func (p *lanPhone) call(req lanRequest) (lanResponse, error) {
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return lanResponse{}, err
+	}
+	nonce := make([]byte, p.gcm.NonceSize())
+	_, _ = rand.Read(nonce)
+	frame := "FC2:" + base64.StdEncoding.EncodeToString(p.gcm.Seal(bytes.Clone(nonce), nonce, payload, p.prev)) + "\n"
+	line, err := p.exchange([]byte(frame))
+	if err != nil {
+		return lanResponse{}, err
+	}
+	answer := strings.TrimRight(string(line), "\r\n")
+	if encoded, ok := strings.CutPrefix(answer, "FC2:"); ok {
+		sealed, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(sealed) < len(nonce) {
+			return lanResponse{}, fmt.Errorf("bad frame %q", truncate(answer, 200))
+		}
+		plain, err := p.gcm.Open(nil, sealed[:len(nonce)], sealed[len(nonce):], nonce)
+		if err != nil {
+			return lanResponse{}, fmt.Errorf("decrypt the answer: %w", err)
+		}
+		p.prev = sealed[:len(nonce)]
+		answer = string(plain)
+	} else if strings.Contains(answer, `"ok":true`) {
+		return lanResponse{}, fmt.Errorf("unencrypted answer %q", truncate(answer, 200))
+	}
+	var resp lanResponse
+	if err := json.Unmarshal([]byte(answer), &resp); err != nil {
+		return lanResponse{}, fmt.Errorf("decode response %q: %w", truncate(answer, 200), err)
+	}
+	return resp, nil
 }
 
 // lanConn is one connection to the LAN port.

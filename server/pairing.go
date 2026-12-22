@@ -393,7 +393,8 @@ func (s *PairingService) snapshotLocked(now time.Time) PairingSnapshot {
 	}
 }
 
-// Handler returns the HTTP handler mounted onto LANServer via LANManager.SetHTTPHandler.
+// Handler returns the page that LANServer shows to browsers on the LAN port. It answers everything
+// with 403 unless a transfer is active.
 func (s *PairingService) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

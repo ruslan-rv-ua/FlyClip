@@ -133,6 +133,21 @@ func runPortabilityTests(t *testing.T, primary *instance, baseDir string) {
 
 func updateSettingsViaWebUI(t *testing.T, uiBase, csrf string, lanPort int, token, lang string) {
 	t.Helper()
+	status, body := postSettings(t, uiBase, csrf, lanPort, token, lang)
+	if status != http.StatusOK {
+		t.Fatalf("POST /settings: got %d\n%s", status, truncate(string(body), 200))
+	}
+	var parsed struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || !parsed.OK {
+		t.Fatalf("POST /settings response not ok: err=%v body=%s", err, truncate(string(body), 200))
+	}
+}
+
+func postSettings(t *testing.T, uiBase, csrf string, lanPort int, token, lang string) (int, []byte) {
+	t.Helper()
 	form := url.Values{
 		"csrf_token": {csrf},
 		"lan_port":   {strconv.Itoa(lanPort)},
@@ -153,16 +168,7 @@ func updateSettingsViaWebUI(t *testing.T, uiBase, csrf string, lanPort int, toke
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /settings: got %d\n%s", resp.StatusCode, truncate(string(body), 200))
-	}
-	var parsed struct {
-		OK      bool   `json:"ok"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil || !parsed.OK {
-		t.Fatalf("POST /settings response not ok: err=%v body=%s", err, truncate(string(body), 200))
-	}
+	return resp.StatusCode, body
 }
 
 func assertOnlyPortableFiles(t *testing.T, dir string) {

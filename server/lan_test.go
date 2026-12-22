@@ -43,40 +43,29 @@ func (m *mockClipboard) SetText(text string) error {
 	return nil
 }
 
+// startTestLANServer starts a server on a free port of 127.0.0.1 only: for a port that is open to the
+// network, Windows would ask the user about the firewall.
 func startTestLANServer(t *testing.T, cfg LANServerConfig) (string, *LANServer) {
 	t.Helper()
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen: %v", err)
+	cfg.Host = "127.0.0.1"
+	if cfg.HTTPHandler == nil {
+		cfg.HTTPHandler = http.NotFoundHandler()
 	}
-
-	srv, err := NewLANServer(cfg)
+	srv, err := StartLANServer(cfg)
 	if err != nil {
-		_ = ln.Close()
-		t.Fatalf("NewLANServer: %v", err)
+		t.Fatalf("StartLANServer: %v", err)
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- srv.Serve(ctx, ln)
-	}()
-
 	t.Cleanup(func() {
-		cancel()
-		shutCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer shutCancel()
-		if err := srv.Shutdown(shutCtx); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
 			t.Errorf("Shutdown: %v", err)
 		}
-		if err := <-errCh; err != nil {
-			t.Errorf("Serve returned error: %v", err)
-		}
 	})
-
-	return ln.Addr().String(), srv
+	return localAddr(srv.port()), srv
 }
+
+func localAddr(port int) string { return fmt.Sprintf("127.0.0.1:%d", port) }
 
 // testPhone is the phone's side of one connection to the PC.
 type testPhone struct {
@@ -351,41 +340,6 @@ func TestLANServerGivesEachStepItsOwnTime(t *testing.T) {
 	time.Sleep(250 * time.Millisecond)
 	if resp := p.call(`{"op":"get"}`); resp != `{"ok":true,"text":"hi"}` {
 		t.Fatalf("get = %s", resp)
-	}
-}
-
-func TestLANServerHTTPFallback403(t *testing.T) {
-	addr, _ := startTestLANServer(t, LANServerConfig{
-		TokenProvider: func() string { return "secret" },
-		Clipboard:     &mockClipboard{},
-		HTTPHandler:   nil,
-	})
-
-	client := &http.Client{Timeout: 2 * time.Second}
-
-	for _, tc := range []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{method: http.MethodGet, path: "/"},
-		{method: http.MethodPost, path: "/download/flyclip.lua", body: "pin=1234"},
-		{method: http.MethodHead, path: "/"},
-	} {
-		req, err := http.NewRequest(tc.method, "http://"+addr+tc.path, strings.NewReader(tc.body))
-		if err != nil {
-			t.Fatalf("NewRequest: %v", err)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s failed: %v", tc.method, tc.path, err)
-		}
-		_, _ = io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("%s %s status = %d, want 403", tc.method, tc.path, resp.StatusCode)
-		}
 	}
 }
 
