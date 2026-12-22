@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T17:44:13Z'
-updated_date: '2026-12-22T11:44:38Z'
+updated_date: '2026-12-22T11:48:42Z'
 field_updated_at:
   status: '2026-12-22T11:42:36.596Z'
   assignee: '2026-12-22T11:42:36.596Z'
   labels: '2026-12-21T17:56:47.707Z'
-  content: '2026-12-22T11:44:38.116Z'
+  content: '2026-12-22T11:48:42.839Z'
 labels:
   - web-ui
   - docs
@@ -24,6 +24,16 @@ references:
   - server/web/app.js
   - server/locales/uk.json
   - server/locales/en.json
+modified_files:
+  - server/web/index.html
+  - server/web/app.js
+  - server/web/style.css
+  - server/webui.go
+  - server/webui_test.go
+  - server/i18n_test.go
+  - server/locales/uk.json
+  - server/locales/en.json
+  - CHANGELOG.md
 priority: medium
 type: feature
 ordinal: 9500
@@ -33,6 +43,8 @@ workflow_history:
   - at: '2026-12-22T11:42:36Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-22T11:48:42Z'
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7], dod: [2]}
 ---
 
 ## Description
@@ -49,19 +61,19 @@ Web UI має кілька розділів (стан, налаштування,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 У заголовку Web UI є кнопка «Довідка», яка відкриває модальний діалог довідки
-- [ ] #2 Діалог містить пронумеровані кроки з підзаголовками: що потрібно для роботи, отримання плагіна (спершу основний спосіб через файл на ПК, потім передача по Wi-Fi), перевірка передачі буфера, коли генерувати новий токен. Кроки починаються з плагіна, а не з налаштування адреси чи порту: до його передачі нічого налаштовувати не треба
-- [ ] #3 Діалог містить розділ «Якщо щось не працює» з відповідями на типові проблеми: ПК не знаходиться, як перевірити адресу й порт, брандмауер Windows блокує порт, PIN не приймається, телефон і ПК у різних мережах
-- [ ] #4 Фокус переходить у діалог, Escape і кнопка «Закрити» закривають його, після закриття фокус повертається на кнопку «Довідка»
-- [ ] #5 Без JavaScript або без підтримки <dialog> довідка показується на сторінці як звичайний розділ
-- [ ] #6 Усі тексти довідки є українською та англійською в server/locales і перевірені тестами локалізації
-- [ ] #7 Розділ «Якщо щось не працює» пояснює, чому плагін не підключається після нового токена, IP чи порту: його треба ще раз передати на телефон, а поля, колись змінені вручну в налаштуваннях плагіна в SandFly, переважають значення з нового файлу, тож їх треба скинути або виправити там
+- [x] #1 У заголовку Web UI є кнопка «Довідка», яка відкриває модальний діалог довідки
+- [x] #2 Діалог містить пронумеровані кроки з підзаголовками: що потрібно для роботи, отримання плагіна (спершу основний спосіб через файл на ПК, потім передача по Wi-Fi), перевірка передачі буфера, коли генерувати новий токен. Кроки починаються з плагіна, а не з налаштування адреси чи порту: до його передачі нічого налаштовувати не треба
+- [x] #3 Діалог містить розділ «Якщо щось не працює» з відповідями на типові проблеми: ПК не знаходиться, як перевірити адресу й порт, брандмауер Windows блокує порт, PIN не приймається, телефон і ПК у різних мережах
+- [x] #4 Фокус переходить у діалог, Escape і кнопка «Закрити» закривають його, після закриття фокус повертається на кнопку «Довідка»
+- [x] #5 Без JavaScript або без підтримки <dialog> довідка показується на сторінці як звичайний розділ
+- [x] #6 Усі тексти довідки є українською та англійською в server/locales і перевірені тестами локалізації
+- [x] #7 Розділ «Якщо щось не працює» пояснює, чому плагін не підключається після нового токена, IP чи порту: його треба ще раз передати на телефон, а поля, колись змінені вручну в налаштуваннях плагіна в SandFly, переважають значення з нового файлу, тож їх треба скинути або виправити там
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [ ] #1 Довідку перевірено з NVDA: діалог оголошується, кроки доступні навігацією за заголовками
-- [ ] #2 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
+- [x] #2 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -78,4 +90,15 @@ Web UI має кілька розділів (стан, налаштування,
 
 <!-- SECTION:NOTES:BEGIN -->
 Довідка має згадати QR-код у діалозі передачі плагіна по Wi-Fi (TASK-13): його можна відсканувати камерою телефона, і сторінка відкриється з уже підставленим 4-значним кодом. Для програм читання екрана головним способом лишаються адреса IP:порт і код.
+
+The help is rendered open at the end of the page. With showModal() available, app.js closes it, swaps the header link for the Help button and shows it as a modal; otherwise it stays a plain section and the link leads to it. The Close button is first in the dialog and gets the focus, so the text starts at the top; the title and the button stay visible while the text scrolls.
+
+The two dialogs never stack: opening the Wi-Fi transfer closes the help first. If a transfer is already active when the page loads, only the transfer dialog opens.
+
+The firewall command in the help uses the saved LAN port and follows it when the port is saved without a reload.
+
+Names of SandFly screens and buttons were checked against SandFly's own English and Ukrainian translations on GitHub (2026-12-22). SandFly has no reset button for script fields: a value typed there stays until it is changed or the script is removed. So the help says to enter the correct values, or remove FlyClip and import it again (gestures must then be assigned again). README.md and README.uk.md still say to "reset" them in Settings; not changed here.
+
+Checked in a browser on the running page with test data, with the keyboard: open with Enter and Space, focus on Close, Escape and Close, focus back on Help, scrolling, light and dark theme, 340 px wide, Ukrainian and English, without JavaScript, without showModal(), help opened while a transfer starts, page loaded during a transfer, the log page.
+go vet ./... and go test ./... pass. The e2e tests were not run: they need the user's FlyClip closed. The NVDA check is left to the user.
 <!-- SECTION:NOTES:END -->
