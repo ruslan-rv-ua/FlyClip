@@ -1,13 +1,13 @@
 ---
 id: TASK-36
 title: 'Web UI: спокійне оформлення сторінок налаштувань'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T23:06:32Z'
-updated_date: '2026-12-22T23:23:29Z'
+updated_date: '2026-12-22T23:27:53Z'
 field_updated_at:
-  status: '2026-12-22T23:10:54.790Z'
+  status: '2026-12-22T23:27:53.303Z'
   assignee: '2026-12-22T23:10:54.790Z'
   content: '2026-12-22T23:23:29.177Z'
 labels:
@@ -34,6 +34,9 @@ workflow_history:
     checked: {ac: [1, 2, 3, 4, 5, 6], dod: [1]}
   - at: '2026-12-22T23:23:29Z'
     checked: {ac: [7]}
+  - at: '2026-12-22T23:27:53Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
