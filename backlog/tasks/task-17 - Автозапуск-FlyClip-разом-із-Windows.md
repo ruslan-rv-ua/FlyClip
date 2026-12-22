@@ -4,13 +4,16 @@ title: Автозапуск FlyClip разом із Windows
 status: To Do
 assignee: []
 created_date: '2026-12-21T07:08:49Z'
-updated_date: '2026-12-22T09:12:42Z'
+updated_date: '2026-12-22T12:21:05Z'
+field_updated_at:
+  content: '2026-12-22T12:21:05.403Z'
 labels:
   - server
   - windows
   - v0.2
 milestone: m-1
-dependencies: []
+dependencies:
+  - TASK-20
 decisions:
   - decision-6
 ordinal: 11500

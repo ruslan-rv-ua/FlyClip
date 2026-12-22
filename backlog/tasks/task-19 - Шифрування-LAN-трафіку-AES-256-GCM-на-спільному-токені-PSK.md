@@ -4,14 +4,15 @@ title: Шифрування LAN-трафіку AES-256-GCM на спільном
 status: To Do
 assignee: []
 created_date: '2026-12-21T08:30:31Z'
-updated_date: '2026-12-22T09:13:20Z'
+updated_date: '2026-12-22T12:21:07Z'
 field_updated_at:
-  content: '2026-12-22T09:13:20.179Z'
+  content: '2026-12-22T12:21:07.725Z'
 labels:
   - security
   - v0.2
 milestone: m-1
-dependencies: []
+dependencies:
+  - TASK-17
 ordinal: 12500
 workflow_history:
   - at: '2026-12-22T09:12:47Z'
