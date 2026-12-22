@@ -176,25 +176,28 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 	})
 
 	// 1. Authorized set with sensitive clipboard text.
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":%q}`+"\n", validToken, secretSetClip))
+	_ = lanCall(t, addr, validToken, fmt.Sprintf(`{"op":"set","text":%q}`, secretSetClip))
 
 	// 2. Authorized get returning sensitive clipboard text.
 	cb.text = secretGetClip
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"get","token":%q}`+"\n", validToken))
+	_ = lanCall(t, addr, validToken, `{"op":"get"}`)
 
 	// 3. Clipboard error during set.
 	cb.setErr = errors.New("win32 open clipboard denied")
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":%q}`+"\n", validToken, secretSetClip))
+	_ = lanCall(t, addr, validToken, fmt.Sprintf(`{"op":"set","text":%q}`, secretSetClip))
 	cb.setErr = nil
 
 	// 4. Unauthorized request with wrong token & sensitive text.
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":%q}`+"\n", wrongToken, secretSetClip))
+	_ = dialPhone(t, addr, wrongToken).call(fmt.Sprintf(`{"op":"set","text":%q}`, secretSetClip))
 
 	// 5. Unknown operation containing sensitive text.
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":%q,"token":%q}`+"\n", secretBadOp, validToken))
+	_ = lanCall(t, addr, validToken, fmt.Sprintf(`{"op":%q}`, secretBadOp))
 
 	// 6. Malformed JSON containing both token and clipboard text.
-	_ = sendRawNDJSON(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":%q`+"\n", validToken, secretSetClip))
+	_ = lanCall(t, addr, validToken, fmt.Sprintf(`{"op":"set","token":%q,"text":%q`, validToken, secretSetClip))
+
+	// 6a. A request that is not encrypted.
+	_ = sendRawLine(t, addr, fmt.Sprintf(`{"op":"set","token":%q,"text":%q}`, validToken, secretSetClip))
 
 	// 7. Pairing service: start, wrong PIN, mistyped URL path/query, and valid PIN download.
 	store, _, err := NewConfigStore(dataDir)
@@ -274,7 +277,8 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 	expectedFragments := []string{
 		fmt.Sprintf("op=set auth=ok type=text/plain bytes=%d result=ok", len(secretSetClip)),
 		fmt.Sprintf("op=get auth=ok type=text/plain bytes=%d result=ok", len(secretGetClip)),
-		"op=set auth=unauthorized",
+		"auth=unauthorized wrong access token",
+		"sent something that is not a clipboard request",
 		"op=unknown auth=ok unsupported operation",
 		"malformed JSON request",
 		"pin=invalid",

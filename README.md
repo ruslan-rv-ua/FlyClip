@@ -26,6 +26,7 @@ On Windows, FlyClip runs as a single portable executable in the system tray with
 
 - **No separate Android APK and 0% idle battery.** `flyclip.lua` uses `onDemand = true` in SandFly: it loads only when you invoke **Send to PC**, **Get from PC**, or **Paste from PC**, finishes the exchange over a non-blocking TCP socket, and unloads ~2 seconds later. On Android 10–16 it reads the live clipboard from any app without requiring Shizuku. **Paste from PC** does in one call what would otherwise take two steps: it gets the PC clipboard, puts the text on the phone clipboard, and pastes it into the text field that has the cursor. If no editable field is focused or the paste fails, the text still stays on the phone clipboard and FlyClip says so.
 - **Full UTF-8 plain-text fidelity.** Syncs Latin, Cyrillic, multi-codepoint emoji, special characters, and multiline text (`LF` and `CRLF`) up to 1 MiB. Empty clipboards never overwrite existing text on the other device.
+- **Encrypted exchange.** The clipboard text is encrypted on its way between the PC and the phone, in both directions. There is nothing to set up: the key is made from the access token that both sides already have. See [Security](#security).
 - **Cable-free first pairing by 4-digit code.** Open a temporary 5-minute single-use Wi-Fi download window from the PC settings page, enter the 4-digit PIN in your phone's browser, and receive a ready-to-import `flyclip.lua` with your PC's LAN IP, port, and access token pre-filled — no USB cable and no pasting tokens through cloud messengers.
 - **Accessibility and keyboard first.** The Windows settings panel (`http://127.0.0.1:<uiPort>`) uses clean semantic HTML, explicit form labels, live status regions, and keyboard-friendly controls for NVDA, JAWS, and Windows Narrator. Launching `FlyClip.exe` a second time (for example from the Start Menu) opens the running instance's settings page in your browser instead of starting a duplicate process.
 - **English and Ukrainian.** Both the Windows app (tray menu, error dialogs, Web UI, personalized plugin manifest labels) and spoken SandFly feedback follow your system language automatically or can be switched in Settings.
@@ -57,7 +58,7 @@ $got = (Get-FileHash $exe -Algorithm SHA256).Hash
 if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' } else { 'DOES NOT MATCH - do not run it' }
 ```
 
-**To update:** exit FlyClip with the **Exit FlyClip** button at the top of its settings page or from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
+**To update:** exit FlyClip with the **Exit FlyClip** button at the top of its settings page or from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it. Then [update the plugin on your phone too](#updating-an-installed-plugin-in-sandfly).
 
 ### With Scoop
 
@@ -79,7 +80,7 @@ Scoop adds a **FlyClip** shortcut to your Start Menu and persists the `data` fol
 scoop update flyclip
 ```
 
-Start FlyClip again from the Start Menu.
+Start FlyClip again from the Start Menu, and [update the plugin on your phone too](#updating-an-installed-plugin-in-sandfly).
 
 ### Start with Windows
 
@@ -119,15 +120,19 @@ Make sure your Windows PC and Android phone are connected to the same home Wi-Fi
 
 ### Option 2: Over Wi-Fi with a 4-digit PIN (no cable)
 
+Use this option only on your own home Wi-Fi: the file is sent without encryption, and it contains your access token.
+
 1. In the **SandFly plugin (`flyclip.lua`)** section of **FlyClip Settings** on Windows, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Transfer plugin to phone over Wi-Fi**. A window opens over the page with the phone address, the 4-digit code, a QR code, and the time left. To stop the transfer early, press **Cancel Wi-Fi transfer** in it or the Escape key.
 2. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. Faster: scan the QR code with your phone's camera — it opens the same page with the code already filled in, so you only tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session and the window on the PC close immediately.
 3. Import the file into SandFly and bind the commands as in steps 4 and 5 of Option 1.
 
 ### Option 3: Clean template from GitHub (manual configuration)
 
-Download the clean `flyclip.lua` asset from [GitHub Releases](https://github.com/ruslan-rv-ua/FlyClip/releases) (or `sandfly-plugin/flyclip.lua` from this repository — its default IP and token are empty) and import it into SandFly. Then open **SandFly Settings → Scripts → FlyClip → Settings** and enter the **PC IP address**, **LAN TCP port**, and **Access token** shown in FlyClip Settings on Windows.
+Download the clean `flyclip.lua` asset from the [GitHub release](https://github.com/ruslan-rv-ua/FlyClip/releases) with the same version as your FlyClip on Windows (or `sandfly-plugin/flyclip.lua` from this repository — its default IP and token are empty) and import it into SandFly. Then open **SandFly Settings → Scripts → FlyClip → Settings** and enter the **PC IP address**, **LAN TCP port**, and **Access token** shown in FlyClip Settings on Windows.
 
 ### Updating an installed plugin in SandFly
+
+**Update the program and the plugin together.** After you update FlyClip on Windows, transfer `flyclip.lua` to your phone again by Option 1 or 2 and import it. An older plugin may not understand the new program: the phone then says **Invalid response from PC**.
 
 You do **not** need to delete FlyClip in SandFly before updating: importing a new `flyclip.lua` (same `id = 'flyclip'`) updates the script code in place while preserving your assigned gestures, permissions, and saved settings.
 
@@ -136,7 +141,9 @@ You do **not** need to delete FlyClip in SandFly before updating: importing a ne
 
 ## Security
 
-- **Trusted home Wi-Fi only in v0.1 (encryption planned for v0.2).** Every LAN request in `v0.1` is authenticated with your shared access token using constant-time comparison, and Wi-Fi plugin transfer is disabled by default (`403 Forbidden`), opening only on manual request for 5 minutes with a random 4-digit single-use PIN (auto-locked after 3 wrong attempts or 1 download). However, **LAN TCP traffic in `v0.1` is not encrypted in transit**. Use FlyClip `v0.1` strictly on a trusted private home Wi-Fi network — never on public, guest, hotel, office, or otherwise untrusted networks. Transport encryption (`AES-256-GCM` keyed from the shared token) is planned for `v0.2`.
+- **The clipboard exchange is encrypted.** Every message between the PC and the phone, in both directions, is encrypted with AES-256-GCM. The key is made from your access token (SHA-256), so the token itself is not sent during an exchange. Nobody can record an exchange and repeat it later to read or change your PC clipboard, not even after FlyClip is restarted. Others on the network can still see when an exchange takes place and roughly how long the text is.
+- **The Wi-Fi transfer of the plugin is not encrypted.** The file goes to your phone's browser as it is, with your access token in it. So transfer it only on your own home Wi-Fi, never on a public, guest, hotel, or office network, or copy it over a USB cable. The transfer is off by default (`403 Forbidden`), opens only on your request for 5 minutes with a random 4-digit single-use PIN, and closes after 1 download or 3 wrong attempts.
+- **Use a long access token.** Whoever records an encrypted exchange can try to guess the token at their leisure, and once they have it, they can read what they recorded. The 32-character random token that FlyClip creates is far too long for that. If you choose your own, make it at least 16 characters long and hard to guess.
 - **Firewall rule strictly for `Private` networks.** Allow inbound TCP traffic on the FlyClip LAN port **only for the `Private` Windows Firewall profile**, never `Public`. That way Windows automatically blocks external connections whenever your PC joins an untrusted hotspot.
 - **Localhost-only control panel.** The settings Web UI binds exclusively to `127.0.0.1:<uiPort>`, rejects non-loopback `Host` headers (DNS-rebinding protection), and requires a per-process CSRF token for every state-changing action. No device on the LAN can view or modify your settings.
 - **Never share personalized `flyclip.lua` or `data\`.** Both `data\config.json` and any `flyclip.lua` downloaded from your local Web UI or via 4-digit Wi-Fi pairing **contain your personal PC access token** (personalized `.lua` files carry a bilingual warning comment at the top). Keep them strictly on your own devices; never commit, upload, or send them to third parties. To share the plugin with someone else, always point them to the clean `flyclip.lua` in GitHub Releases. If your token is ever exposed, press **Regenerate token** and **Save settings** in FlyClip Settings immediately.

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+**Update the plugin on your phone together with FlyClip.** The exchange is now encrypted, so this version does not work with the plugin from FlyClip 0.1: the phone says "Invalid response from PC". After you update FlyClip on Windows:
+
+1. In FlyClip settings, press **Regenerate token**, then **Save settings**. This is needed once: version 0.1 sent the token over the network without encryption.
+2. Transfer `flyclip.lua` to your phone again and import it into SandFly. Your gestures are kept. If you ever entered the token in SandFly by hand, enter the new one there too.
+
+### Security
+
+- The clipboard text is now encrypted on its way between the PC and the phone, in both directions (AES-256-GCM, with a key made from your access token). The token is no longer sent with it, and nobody can record an exchange and repeat it later to read or change your PC clipboard.
+- The Wi-Fi transfer of `flyclip.lua` itself is still not encrypted, and the file contains the token. The settings page, the help, and the README now say so: use it only on your home network, or copy the file over a USB cable.
+- The settings page now warns about access tokens shorter than 16 characters, up from 8. You can still save a shorter one, but it can be guessed from a recorded exchange.
+
 ### Added
 
 - An **Exit FlyClip** button at the top of the settings page. It closes FlyClip just like **Exit** in the tray menu, so you no longer have to look for the tray icon. Afterwards the page says that FlyClip is closed and that you can close the tab.

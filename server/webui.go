@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	shortTokenMinRunes = 8
+	shortTokenMinRunes = 16
 	uiReadTimeout      = 10 * time.Second
 	uiWriteTimeout     = 10 * time.Second
 )
@@ -206,6 +206,7 @@ func helpContent(lanPort int) []helpBlock {
 				},
 				{
 					Title: "ui.help_get_wifi_title",
+					Intro: "ui.help_get_wifi_intro",
 					Steps: []string{"ui.help_get_wifi_1", "ui.help_get_wifi_2", "ui.help_get_wifi_3"},
 					Note:  "ui.help_get_wifi_qr",
 				},

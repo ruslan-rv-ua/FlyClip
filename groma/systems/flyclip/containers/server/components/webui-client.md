@@ -12,7 +12,7 @@ groma:
 description: Progressive-enhancement browser behavior for the localhost settings panel
 ---
 
-Runs in the user's browser on http://127.0.0.1:<uiPort> to enhance the server-rendered settings form without breaking no-JS operation. Submits settings and token regeneration requests over Fetch with X-CSRF-Token headers, handles clipboard copying for IP, port, and token fields, displays live warnings for tokens under 8 characters, and announces feedback to screen readers via aria-live regions.
+Runs in the user's browser on http://127.0.0.1:<uiPort> to enhance the server-rendered settings form without breaking no-JS operation. Submits settings and token regeneration requests over Fetch with X-CSRF-Token headers, handles clipboard copying for IP, port, and token fields, displays live warnings for tokens under 16 characters, and announces feedback to screen readers via aria-live regions.
 
 ## Relationships
 

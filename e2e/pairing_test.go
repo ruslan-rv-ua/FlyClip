@@ -213,10 +213,10 @@ func runPairingTests(t *testing.T, in *instance) ([]byte, string) {
 			t.Fatalf("expected downloaded outcome, got %+v", afterDL.Status)
 		}
 
-		// NDJSON clipboard protocol continues working on the exact same LAN port.
+		// The clipboard exchange continues working on the exact same LAN port.
 		pingResp, err := lanCall(in.lanAddr(), lanRequest{Op: "ping", Token: in.cfg.Token})
 		if err != nil || !pingResp.OK {
-			t.Fatalf("NDJSON ping after HTTP pairing download failed: resp=%+v err=%v", pingResp, err)
+			t.Fatalf("ping after HTTP pairing download failed: resp=%+v err=%v", pingResp, err)
 		}
 	})
 
@@ -225,7 +225,7 @@ func runPairingTests(t *testing.T, in *instance) ([]byte, string) {
 
 // runPluginBridgeTests executes the exact personalized flyclip.lua downloaded over Wi-Fi inside
 // an emulated SandFly Lua 5.4 runtime (using manifest defaults with zero manual edits) and
-// relays its raw TCP frames directly to the live FlyClip.exe process.
+// relays its raw encrypted lines directly to the live FlyClip.exe process.
 func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP string) {
 	luaBin, err := exec.LookPath("lua")
 	if err != nil {
@@ -290,7 +290,13 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 			t.Fatalf("write %s to bridge: %v (stderr: %s)", op, err, stderr.String())
 		}
 
-		sawFrame := false
+		frames := 0
+		var conn *lanConn
+		defer func() {
+			if conn != nil {
+				_ = conn.Close()
+			}
+		}()
 		for {
 			line := readBridgeLine(t, reader, &stderr)
 			switch {
@@ -298,7 +304,7 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 				if !expectNetwork {
 					t.Fatalf("unexpected network call on %s: %s", op, truncate(line, 120))
 				}
-				sawFrame = true
+				frames++
 				parts := strings.SplitN(line, " ", 4)
 				if len(parts) != 4 {
 					t.Fatalf("malformed FRAME line: %q", truncate(line, 120))
@@ -311,7 +317,15 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 					t.Fatalf("plugin connected to port %q, want %d", gotPort, in.cfg.LANPort)
 				}
 				frameBytes := bridgeDecodeBytes(t, encFrame)
-				rawResp, exchErr := lanExchange(dialAddr, frameBytes)
+				if !strings.HasPrefix(string(frameBytes), "FC2:") {
+					t.Fatalf("the plugin sent an unencrypted line on %s: %q", op, truncate(string(frameBytes), 120))
+				}
+				if conn == nil {
+					if conn, err = dialLAN(dialAddr); err != nil {
+						t.Fatalf("connect to FlyClip.exe (%s): %v", dialAddr, err)
+					}
+				}
+				rawResp, exchErr := conn.exchange(frameBytes)
 				if exchErr != nil {
 					t.Fatalf("forward plugin frame to FlyClip.exe (%s): %v", dialAddr, exchErr)
 				}
@@ -319,9 +333,20 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 					t.Fatalf("write RESP to bridge: %v", err)
 				}
 
+			case line == "CLOSE":
+				_ = conn.Close()
+				conn = nil
+
 			case strings.HasPrefix(line, "DONE "):
-				if sawFrame != expectNetwork {
-					t.Fatalf("network frame expectation mismatch on %s: sawFrame=%v want=%v", op, sawFrame, expectNetwork)
+				if conn != nil {
+					t.Fatalf("the plugin left the connection open on %s", op)
+				}
+				wantFrames := 0
+				if expectNetwork {
+					wantFrames = 2 // the ping and the request
+				}
+				if frames != wantFrames {
+					t.Fatalf("the plugin sent %d frames on %s, want %d", frames, op, wantFrames)
 				}
 				parts := strings.SplitN(line, " ", 3)
 				if len(parts) != 3 {
@@ -359,6 +384,32 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 				assertSameText(t, "Android clipboard after flyclip.lua get_from_pc", androidClip, tc.text)
 			})
 		}
+	})
+
+	t.Run("limit_of_1MiB_via_downloaded_lua", func(t *testing.T) {
+		mustWriteClipboard(t, "keep-pc-text")
+		const tooLarge = "Текст занадто великий"
+		if spoken, _ := runBridgeCmd(t, "SEND", longestSentText+"a", false); spoken != tooLarge {
+			t.Fatalf("spoken message for a too large text: got %q, want %q", spoken, tooLarge)
+		}
+		assertSameText(t, "Windows clipboard untouched", mustReadClipboard(t), "keep-pc-text")
+		if spoken, _ := runBridgeCmd(t, "SEND", longestSentText, true); spoken != "Надіслано на ПК" {
+			t.Fatalf("spoken message for 1 MiB: got %q", spoken)
+		}
+		assertSameText(t, "Windows clipboard after 1 MiB", mustReadClipboard(t), longestSentText)
+
+		mustWriteClipboard(t, longestReceivedText+"a")
+		spoken, androidClip := runBridgeCmd(t, "GET", "keep-android-text", true)
+		if spoken != tooLarge {
+			t.Fatalf("spoken message for a too large PC text: got %q, want %q", spoken, tooLarge)
+		}
+		assertSameText(t, "Android clipboard untouched", androidClip, "keep-android-text")
+		mustWriteClipboard(t, longestReceivedText)
+		spoken, androidClip = runBridgeCmd(t, "GET", "old-android-text", true)
+		if spoken != "Отримано з ПК" {
+			t.Fatalf("spoken message for 1 MiB from the PC: got %q", spoken)
+		}
+		assertSameText(t, "Android clipboard after 1 MiB", androidClip, longestReceivedText)
 	})
 
 	t.Run("empty_clipboard_guards_via_downloaded_lua", func(t *testing.T) {

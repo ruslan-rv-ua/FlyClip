@@ -13,7 +13,7 @@ local manifest = {
   minApiVersion = 7,
   testedApiVersion = 10,
   onDemand = true,
-  -- clipboard: sf.clipboard.get/set. speech: sf.message. java: non-blocking LAN TCP socket.
+  -- clipboard: sf.clipboard.get/set. speech: sf.message. java: LAN TCP socket and encryption.
   -- screen: sf.screen.inputFocused (find the field to paste into). actions: perform('paste') on it.
   permissions = { 'clipboard', 'speech', 'java', 'screen', 'actions' },
   settings = {
@@ -58,10 +58,10 @@ local manifest = {
   },
 }
 
-local TIMEOUT_MS = 5000
+local TIMEOUT_MS = 5000 -- to connect and get an answer to the ping, then again for the request
 local POLL_INTERVAL_MS = 25
-local MAX_FRAME_BYTES = 1024 * 1024 -- 1 MiB, matches FlyClip Go server
-local READ_BUFFER_BYTES = 4096
+local MAX_PAYLOAD_BYTES = 1024 * 1024 -- 1 MiB of JSON in a frame, the same limit as in the PC program
+local READ_BUFFER_BYTES = 16384
 local FALLBACK_LOCALE = 'en'
 local VERBOSE_LOG = false -- flyclip:verbose-log
 
@@ -196,99 +196,6 @@ local function is_permission_error(err)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Pure-Lua 5.4 Base64 (keeps Lua <-> Java boundary strictly ASCII so UTF-8/emoji survive LuaJava)
-
-local B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-local B64_ENC = {}
-local B64_DEC = {}
-for i = 1, 64 do
-  local ch = B64_ALPHABET:sub(i, i)
-  B64_ENC[i - 1] = ch
-  B64_DEC[ch:byte()] = i - 1
-end
-
-local function base64_encode(data)
-  local len = #data
-  if len == 0 then
-    return ''
-  end
-  local out = {}
-  local k = 0
-  local i = 1
-  local full_end = len - (len % 3)
-  while i <= full_end do
-    local b1, b2, b3 = data:byte(i, i + 2)
-    local n = (b1 << 16) | (b2 << 8) | b3
-    k = k + 1
-    out[k] = B64_ENC[(n >> 18) & 63]
-      .. B64_ENC[(n >> 12) & 63]
-      .. B64_ENC[(n >> 6) & 63]
-      .. B64_ENC[n & 63]
-    i = i + 3
-  end
-  local rem = len - full_end
-  if rem == 1 then
-    local b1 = data:byte(i)
-    local n = b1 << 16
-    k = k + 1
-    out[k] = B64_ENC[(n >> 18) & 63] .. B64_ENC[(n >> 12) & 63] .. '=='
-  elseif rem == 2 then
-    local b1, b2 = data:byte(i, i + 1)
-    local n = (b1 << 16) | (b2 << 8)
-    k = k + 1
-    out[k] = B64_ENC[(n >> 18) & 63]
-      .. B64_ENC[(n >> 12) & 63]
-      .. B64_ENC[(n >> 6) & 63]
-      .. '='
-  end
-  return table.concat(out)
-end
-
-local function base64_decode(str)
-  if type(str) ~= 'string' or str == '' then
-    return ''
-  end
-  local out = {}
-  local k = 0
-  local buf = 0
-  local bits = 0
-  local b1, b2 = nil, nil
-  for i = 1, #str do
-    local c = str:byte(i)
-    if c == 61 then -- '='
-      break
-    end
-    local val = B64_DEC[c]
-    if val then
-      buf = (buf << 6) | val
-      bits = bits + 6
-      if bits >= 8 then
-        bits = bits - 8
-        local byte_val = (buf >> bits) & 255
-        buf = buf & ((1 << bits) - 1)
-        if not b1 then
-          b1 = byte_val
-        elseif not b2 then
-          b2 = byte_val
-        else
-          k = k + 1
-          out[k] = string.char(b1, b2, byte_val)
-          b1, b2 = nil, nil
-        end
-      end
-    end
-  end
-  if b1 and b2 then
-    k = k + 1
-    out[k] = string.char(b1, b2)
-  elseif b1 then
-    k = k + 1
-    out[k] = string.char(b1)
-  end
-  return table.concat(out)
-end
-
----------------------------------------------------------------------------------------------------
 -- Settings & input validation
 
 local function sanitize_host(raw)
@@ -328,32 +235,119 @@ local function read_connection_config()
 end
 
 ---------------------------------------------------------------------------------------------------
--- NDJSON framing seam (isolated for future AES-256-GCM framing in v0.2 / TASK-19)
+-- Encrypted frames (decision-5)
+--
+-- Every line, in both directions, is 'FC2:' .. Base64(nonce .. ciphertext .. tag): AES-256-GCM with
+-- the key SHA-256(token) and a random nonce. The additional data is the nonce of the frame before it
+-- on the same connection, so a recorded frame can't be opened anywhere else. The first frame has none
+-- and is only ever a ping.
 
-local function encode_frame(payload)
-  local ok, encoded = pcall(json.encode, payload)
-  if not ok or type(encoded) ~= 'string' then
-    return nil, 'bad_response'
+local FRAME_PREFIX = 'FC2:'
+local NONCE_BYTES = 12
+local TAG_BYTES = 16
+local MAX_LINE_BYTES = #FRAME_PREFIX + (NONCE_BYTES + MAX_PAYLOAD_BYTES + TAG_BYTES + 2) // 3 * 4
+
+local EXCHANGE_CLASSES = {
+  'java.nio.channels.SocketChannel',
+  'java.net.InetSocketAddress',
+  'java.nio.ByteBuffer',
+  'java.security.MessageDigest',
+  'java.security.SecureRandom',
+  'javax.crypto.Cipher',
+  'javax.crypto.spec.GCMParameterSpec',
+  'javax.crypto.spec.SecretKeySpec',
+  'android.util.Base64',
+}
+
+-- Returns the classes by their short names.
+local function import_exchange_classes()
+  local J = {}
+  for _, path in ipairs(EXCHANGE_CLASSES) do
+    J[path:match('[^.]+$')] = java.import(path)
   end
-  if #encoded > MAX_FRAME_BYTES then
-    return nil, 'payload_too_large'
-  end
-  return encoded .. '\n', nil
+  return J
 end
 
-local function decode_frame(raw_line)
-  if type(raw_line) ~= 'string' then
+-- Lua strings cross to Java and back as raw bytes, through a ByteBuffer: LuaJava damages emoji when
+-- it makes a Java String.
+local function to_java_bytes(J, str)
+  local buf = J.ByteBuffer:allocate(#str)
+  buf:put(str)
+  return buf:array()
+end
+
+-- Encrypts and decrypts the frames of one connection in the order they are sent.
+local function new_frame_cipher(J, token)
+  local digest = J.MessageDigest:getInstance('SHA-256'):digest(to_java_bytes(J, token))
+  local key = java.new(J.SecretKeySpec, digest, 'AES')
+  local random = java.new(J.SecureRandom)
+  local previous = nil -- the frame before, as Java bytes that start with its nonce
+
+  -- `frame` starts with the nonce.
+  local function new_cipher(mode, frame)
+    local cipher = J.Cipher:getInstance('AES/GCM/NoPadding')
+    cipher:init(mode, key, java.new(J.GCMParameterSpec, TAG_BYTES * 8, frame, 0, NONCE_BYTES))
+    if previous then
+      cipher:updateAAD(previous, 0, NONCE_BYTES)
+    end
+    return cipher
+  end
+
+  local function seal(payload)
+    local nonce = J.ByteBuffer:allocate(NONCE_BYTES):array()
+    random:nextBytes(nonce)
+    local sealed = new_cipher(J.Cipher.ENCRYPT_MODE, nonce):doFinal(to_java_bytes(J, payload))
+    local frame = J.ByteBuffer:allocate(NONCE_BYTES + #sealed)
+    frame:put(nonce)
+    frame:put(sealed)
+    previous = frame:array()
+    return FRAME_PREFIX .. J.Base64:encodeToString(previous, J.Base64.NO_WRAP)
+  end
+
+  -- Raises an error for a frame that is damaged, recorded earlier or made with another token.
+  local function open(line)
+    local frame = J.Base64:decode(line:sub(#FRAME_PREFIX + 1), J.Base64.NO_WRAP)
+    local payload = new_cipher(J.Cipher.DECRYPT_MODE, frame):doFinal(frame, NONCE_BYTES, #frame - NONCE_BYTES)
+    previous = frame
+    return java.luaify(J.ByteBuffer:wrap(payload))
+  end
+
+  return { seal = seal, open = open }
+end
+
+-- Messages for the errors of the PC.
+local ERROR_KEYS = {
+  unauthorized = 'unauthorized',
+  payload_too_large = 'payload_too_large',
+  clipboard_error = 'pc_clipboard_error',
+}
+
+-- Returns the decoded answer of the PC, or nil and a TRANSLATIONS key.
+--
+-- A PC that can't decrypt the request answers without encryption. Anyone could forge that, so such
+-- an answer only ever counts as an error.
+local function read_answer(frames, line)
+  local encrypted = line:sub(1, #FRAME_PREFIX) == FRAME_PREFIX
+  if encrypted then
+    local open_ok, payload = pcall(frames.open, line)
+    if not open_ok then
+      log_warn('Response decryption failed:', tostring(payload))
+      return nil, 'bad_response'
+    end
+    line = payload
+  end
+
+  local dec_ok, answer = pcall(json.decode, line)
+  if not dec_ok or type(answer) ~= 'table' then
+    log_warn('Malformed JSON response, bytes=' .. tostring(#line))
     return nil, 'bad_response'
   end
-  local line = raw_line:gsub('\r?\n.*$', '')
-  if line:match('^%s*$') then
-    return nil, 'bad_response'
+  if encrypted and answer.ok == true then
+    return answer, nil
   end
-  local ok, decoded = pcall(json.decode, line)
-  if not ok or type(decoded) ~= 'table' then
-    return nil, 'bad_response'
-  end
-  return decoded, nil
+
+  log_warn('Server rejected the request:', tostring(answer.error))
+  return nil, ERROR_KEYS[answer.error] or 'bad_response'
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -395,184 +389,131 @@ local function classify_io_error(err)
   return 'unreachable'
 end
 
-local function tcp_exchange(host, port, frame_bytes)
-  if type(java) ~= 'table' or type(java.import) ~= 'function' or type(java.new) ~= 'function' then
-    return nil, 'java_required'
+-- Sends `request` to the PC and returns the decoded answer, or nil and a TRANSLATIONS key.
+--
+-- A ping goes first on the same connection. The answer to it brings a random nonce from the PC, and
+-- the request is bound to that nonce, so nobody can send a recorded request again.
+local function exchange(cfg, request)
+  local enc_ok, payload = pcall(json.encode, request)
+  if not enc_ok or type(payload) ~= 'string' then
+    return nil, 'bad_response'
+  end
+  if #payload > MAX_PAYLOAD_BYTES then
+    return nil, 'payload_too_large'
   end
 
-  local ok_imp, SocketChannel, InetSocketAddress, ByteBuffer, Base64 = pcall(function()
-    return java.import('java.nio.channels.SocketChannel'),
-      java.import('java.net.InetSocketAddress'),
-      java.import('java.nio.ByteBuffer'),
-      java.import('android.util.Base64')
-  end)
-  if not ok_imp then
-    log_warn('Java import failed:', tostring(SocketChannel))
+  local imp_ok, J = pcall(import_exchange_classes)
+  if not imp_ok then
+    log_warn('Java import failed:', tostring(J))
     return nil, 'java_required'
   end
 
   local lease = acquire_network_foreground()
   local channel = nil
-
-  local function finish(result, err_key)
-    if channel then
-      pcall(function()
-        channel:close()
-      end)
-    end
-    release_network_foreground(lease)
-    return result, err_key
-  end
-
+  local step = 'TCP connect'
   local deadline = now_ms() + TIMEOUT_MS
-  local function is_timed_out()
-    return now_ms() >= deadline
-  end
 
-  -- 1. Resolve address & open non-blocking SocketChannel.
-  log_verbose('tcp: connecting to', host .. ':' .. tostring(port), 'request_bytes=' .. tostring(#frame_bytes))
-  local addr_ok, addr = pcall(java.new, InetSocketAddress, host, port)
-  if not addr_ok or not addr then
-    log_warn('Address resolution failed:', tostring(addr))
-    return finish(nil, classify_io_error(addr))
-  end
-  local unres_ok, unresolved = pcall(function()
-    return addr:isUnresolved()
-  end)
-  if unres_ok and unresolved then
-    log_warn('Host unresolved:', host)
-    return finish(nil, 'unreachable')
-  end
-
-  local open_ok, ch_or_err = pcall(function()
-    local ch = SocketChannel:open()
-    ch:configureBlocking(false)
-    ch:connect(addr)
-    return ch
-  end)
-  if not open_ok or not ch_or_err then
-    log_warn('Socket open/connect failed:', tostring(ch_or_err))
-    return finish(nil, classify_io_error(ch_or_err))
-  end
-  channel = ch_or_err
-
-  -- 2. Wait for non-blocking TCP handshake without holding the Lua thread.
-  while true do
-    local fin_ok, connected = pcall(function()
-      return channel:finishConnect()
-    end)
-    if not fin_ok then
-      log_warn('TCP connect failed:', tostring(connected))
-      return finish(nil, classify_io_error(connected))
-    end
-    if connected then
-      log_verbose('tcp: connected to', host .. ':' .. tostring(port))
-      break
-    end
-    if is_timed_out() then
-      log_warn('TCP connect timed out')
-      return finish(nil, 'timeout')
+  -- Gives the thread back to SandFly for a moment. Fails when the time is up.
+  local function wait()
+    if now_ms() >= deadline then
+      error('timed out', 0)
     end
     sf.sleep(POLL_INTERVAL_MS)
   end
 
-  -- 3. Encode frame as ASCII Base64 -> Java byte[] -> ByteBuffer and write non-blockingly.
-  local b64_req = base64_encode(frame_bytes)
-  local wbuf_ok, write_buf = pcall(function()
-    local raw_bytes = Base64:decode(b64_req, Base64.DEFAULT)
-    return ByteBuffer:wrap(raw_bytes)
-  end)
-  if not wbuf_ok or not write_buf then
-    log_warn('Failed to prepare request buffer:', tostring(write_buf))
-    return finish(nil, 'bad_response')
+  local function connect()
+    local target = cfg.host .. ':' .. tostring(cfg.port)
+    log_verbose('tcp: connecting to', target)
+    local addr = java.new(J.InetSocketAddress, cfg.host, cfg.port)
+    if addr:isUnresolved() then
+      error('unknown host ' .. cfg.host, 0)
+    end
+    channel = J.SocketChannel:open()
+    channel:configureBlocking(false)
+    channel:connect(addr)
+    while not channel:finishConnect() do
+      wait()
+    end
+    log_verbose('tcp: connected to', target)
   end
 
-  while true do
-    local rem_ok, has_rem = pcall(function()
-      return write_buf:hasRemaining()
-    end)
-    if not rem_ok then
-      log_warn('Write buffer check failed:', tostring(has_rem))
-      return finish(nil, classify_io_error(has_rem))
-    end
-    if not has_rem then
-      break
-    end
-    local wr_ok, written = pcall(function()
-      return channel:write(write_buf)
-    end)
-    if not wr_ok then
-      log_warn('TCP write failed:', tostring(written))
-      return finish(nil, classify_io_error(written))
-    end
-    if written == 0 then
-      if is_timed_out() then
-        log_warn('TCP write timed out')
-        return finish(nil, 'timeout')
+  local function write_line(line)
+    local buf = J.ByteBuffer:wrap(to_java_bytes(J, line .. '\n'))
+    while buf:hasRemaining() do
+      if channel:write(buf) == 0 then
+        wait()
       end
-      sf.sleep(POLL_INTERVAL_MS)
     end
+    log_verbose('tcp: sent bytes=' .. tostring(#line))
   end
 
-  -- 4. Read single NDJSON response line non-blockingly up to '\n', EOF, or MAX_FRAME_BYTES.
-  local rbuf_ok, read_buf = pcall(function()
-    return ByteBuffer:allocate(READ_BUFFER_BYTES)
-  end)
-  if not rbuf_ok or not read_buf then
-    log_warn('Failed to allocate read buffer:', tostring(read_buf))
-    return finish(nil, 'bad_response')
-  end
-
-  local chunks = {}
-  local total_bytes = 0
-  local max_read = MAX_FRAME_BYTES + 2
-
-  while true do
-    local rd_ok, n = pcall(function()
-      read_buf:clear()
-      return channel:read(read_buf)
-    end)
-    if not rd_ok then
-      log_warn('TCP read failed:', tostring(n))
-      return finish(nil, classify_io_error(n))
-    end
-
-    if n == -1 then
-      break
-    elseif n > 0 then
-      local dec_ok, b64_chunk = pcall(function()
-        return Base64:encodeToString(read_buf:array(), read_buf:arrayOffset(), n, Base64.NO_WRAP)
-      end)
-      if not dec_ok or type(b64_chunk) ~= 'string' then
-        log_warn('Failed to encode response chunk:', tostring(b64_chunk))
-        return finish(nil, 'bad_response')
-      end
-      local chunk = base64_decode(b64_chunk)
-      total_bytes = total_bytes + #chunk
-      if total_bytes > max_read then
-        log_warn('Response exceeded max frame size')
-        return finish(nil, 'payload_too_large')
-      end
-      chunks[#chunks + 1] = chunk
-      if chunk:find('\n', 1, true) then
+  -- Reads up to '\n' or the end of the stream. Returns nil if the line is too long.
+  local function read_line()
+    local buf = J.ByteBuffer:allocate(READ_BUFFER_BYTES)
+    local chunks, total = {}, 0
+    while true do
+      buf:clear()
+      local n = channel:read(buf)
+      if n < 0 then
         break
+      elseif n == 0 then
+        wait()
+      else
+        buf:flip()
+        local chunk = java.luaify(buf)
+        local line_end = chunk:find('[\r\n]')
+        chunks[#chunks + 1] = line_end and chunk:sub(1, line_end - 1) or chunk
+        total = total + #chunks[#chunks]
+        if total > MAX_LINE_BYTES then
+          return nil
+        end
+        if line_end then
+          break
+        end
       end
-    else
-      if is_timed_out() then
-        log_warn('TCP read timed out')
-        return finish(nil, 'timeout')
-      end
-      sf.sleep(POLL_INTERVAL_MS)
     end
+    log_verbose('tcp: received bytes=' .. tostring(total))
+    return table.concat(chunks)
   end
 
-  if total_bytes == 0 then
-    log_warn('Empty response from PC server')
-    return finish(nil, 'bad_response')
-  end
+  local ok, answer, err_key = pcall(function()
+    connect()
+    step = 'Encryption'
+    local frames = new_frame_cipher(J, cfg.token)
 
-  log_verbose('tcp: received response bytes=' .. tostring(total_bytes))
-  return finish(table.concat(chunks), nil)
+    local function call(json_text)
+      step = 'Encryption'
+      local line = frames.seal(json_text)
+      step = 'TCP write'
+      write_line(line)
+      step = 'TCP read'
+      line = read_line()
+      if not line then
+        return nil, 'payload_too_large'
+      end
+      return read_answer(frames, line)
+    end
+
+    local pong, ping_err = call('{"op":"ping"}')
+    if not pong then
+      return nil, ping_err
+    end
+    deadline = now_ms() + TIMEOUT_MS
+    return call(payload)
+  end)
+
+  if channel then
+    pcall(function()
+      channel:close()
+    end)
+  end
+  release_network_foreground(lease)
+
+  if not ok then
+    log_warn(step .. ' failed:', tostring(answer))
+    return nil, step == 'Encryption' and 'bad_response' or classify_io_error(answer)
+  end
+  return answer, err_key
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -753,21 +694,7 @@ local function read_android_clipboard()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Protocol error mapping & command handlers
-
-local SERVER_ERROR_KEYS = {
-  unauthorized = 'unauthorized',
-  payload_too_large = 'payload_too_large',
-  clipboard_error = 'pc_clipboard_error',
-  bad_request = 'bad_response',
-}
-
-local function map_server_error(code)
-  if type(code) == 'string' and SERVER_ERROR_KEYS[code] then
-    return SERVER_ERROR_KEYS[code]
-  end
-  return 'bad_response'
-end
+-- Command handlers
 
 local function handle_send_to_pc()
   local cfg, cfg_err = read_connection_config()
@@ -785,38 +712,15 @@ local function handle_send_to_pc()
     return
   end
 
-  local frame, frame_err = encode_frame({
-    op = 'set',
-    token = cfg.token,
-    text = text,
-  })
-  if not frame then
-    log_verbose('send_to_pc: frame rejected (' .. tostring(frame_err) .. ', text_bytes=' .. tostring(#text) .. ')')
-    announce(frame_err)
+  local answer, err_key = exchange(cfg, { op = 'set', text = text })
+  if not answer then
+    log_verbose('send_to_pc: failed (' .. tostring(err_key) .. ', text_bytes=' .. tostring(#text) .. ')')
+    announce(err_key)
     return
   end
 
-  local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
-  if not raw_resp then
-    log_verbose('send_to_pc: network exchange failed (' .. tostring(net_err) .. ')')
-    announce(net_err)
-    return
-  end
-
-  local resp, dec_err = decode_frame(raw_resp)
-  if not resp then
-    log_warn('Malformed JSON response on set')
-    announce(dec_err)
-    return
-  end
-
-  if resp.ok == true then
-    log_verbose('send_to_pc: completed ok sent_bytes=' .. tostring(#text))
-    announce('sent')
-  else
-    log_warn('Server rejected set:', tostring(resp.error))
-    announce(map_server_error(resp.error))
-  end
+  log_verbose('send_to_pc: completed ok sent_bytes=' .. tostring(#text))
+  announce('sent')
 end
 
 -- Shared by get_from_pc and paste_from_pc: fetch the PC clipboard and put it on the phone clipboard.
@@ -829,37 +733,18 @@ local function fetch_pc_clipboard_to_phone(tag)
   end
 
   log_verbose(tag .. ': started target=' .. cfg.host .. ':' .. tostring(cfg.port))
-  local frame, frame_err = encode_frame({
-    op = 'get',
-    token = cfg.token,
-  })
-  if not frame then
-    return nil, frame_err
+  local answer, err_key = exchange(cfg, { op = 'get' })
+  if not answer then
+    log_verbose(tag .. ': failed (' .. tostring(err_key) .. ')')
+    return nil, err_key
   end
 
-  local raw_resp, net_err = tcp_exchange(cfg.host, cfg.port, frame)
-  if not raw_resp then
-    log_verbose(tag .. ': network exchange failed (' .. tostring(net_err) .. ')')
-    return nil, net_err
-  end
-
-  local resp, dec_err = decode_frame(raw_resp)
-  if not resp then
-    log_warn('Malformed JSON response on get')
-    return nil, dec_err
-  end
-
-  if resp.ok ~= true then
-    log_warn('Server rejected get:', tostring(resp.error))
-    return nil, map_server_error(resp.error)
-  end
-
-  if type(resp.text) ~= 'string' or resp.text == '' then
+  if type(answer.text) ~= 'string' or answer.text == '' then
     log_verbose(tag .. ': PC clipboard empty')
     return nil, 'pc_clipboard_empty'
   end
 
-  local set_ok, set_err = pcall(sf.clipboard.set, resp.text)
+  local set_ok, set_err = pcall(sf.clipboard.set, answer.text)
   if not set_ok then
     log_warn('Clipboard write failed:', tostring(set_err))
     local err_str = tostring(set_err):lower()
@@ -869,7 +754,7 @@ local function fetch_pc_clipboard_to_phone(tag)
     return nil, 'clipboard_write_error'
   end
 
-  return resp.text, nil
+  return answer.text, nil
 end
 
 local function handle_get_from_pc()

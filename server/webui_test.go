@@ -307,6 +307,27 @@ func TestWebUISaveSettingsAndShortTokenWarning(t *testing.T) {
 	if !strings.Contains(getRec.Body.String(), `<p class="warning">`) {
 		t.Fatalf("expected short-token warning for 5-char token")
 	}
+
+	// The warning is for fewer than 16 characters, not bytes. The texts and app.js have the same limit.
+	for n, want := range map[int]bool{15: true, 16: false} {
+		if _, err := store.Update(func(c *Config) error {
+			c.Token = strings.Repeat("ї", n)
+			return nil
+		}); err != nil {
+			t.Fatalf("Update token: %v", err)
+		}
+		if got := strings.Contains(getWebUIPage(t, ui, "/"), `<p class="warning">`); got != want {
+			t.Errorf("warning for a token of %d characters: %v, want %v", n, got, want)
+		}
+	}
+	for _, lang := range loc.Languages() {
+		if text := loc.T(lang.Code, "ui.token_short_warning"); !strings.Contains(text, " 16 ") {
+			t.Errorf("%s: the warning names another limit: %s", lang.Code, text)
+		}
+	}
+	if !strings.Contains(getWebUIPage(t, ui, "/static/app.js"), "runeCount < 16;") {
+		t.Error("app.js has another limit")
+	}
 }
 
 func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
@@ -721,8 +742,8 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 
 func TestWebUIHelpDialogMarkup(t *testing.T) {
 	for _, tc := range []struct{ lang, button, title, closeText, start, pcWay, wifiWay, check, token, trouble, stale string }{
-		{"uk", "Довідка", "Довідка FlyClip", "Закрити", "Крок 1.", "Основний спосіб", "Без кабелю", "Крок 4.", "Крок 5.", "Якщо щось не працює", "Плагін не підключається"},
-		{"en", "Help", "FlyClip Help", "Close", "Step 1.", "Main way", "Without a cable", "Step 4.", "Step 5.", "If something does not work", "The plugin does not connect"},
+		{"uk", "Довідка", "Довідка FlyClip", "Закрити", "Крок 1.", "Основний спосіб", "Без кабелю", "Крок 4.", "Крок 5.", "Якщо щось не працює", "Плагін не працює"},
+		{"en", "Help", "FlyClip Help", "Close", "Step 1.", "Main way", "Without a cable", "Step 4.", "Step 5.", "If something does not work", "The plugin does not work"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			ui, store := newTestWebUI(t, tc.lang, nil)

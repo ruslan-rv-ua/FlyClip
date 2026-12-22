@@ -104,7 +104,7 @@
     if (!tokenInput || !tokenWarningRegion) return;
     const trimmed = tokenInput.value.trim();
     const runeCount = Array.from(trimmed).length;
-    const shouldWarn = runeCount > 0 && runeCount < 8;
+    const shouldWarn = runeCount > 0 && runeCount < 16;
 
     if (shouldWarn === lastShortWarningVisible) {
       return;

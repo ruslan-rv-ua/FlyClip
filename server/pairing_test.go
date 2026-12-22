@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -502,20 +499,9 @@ func TestPairingEndToEndOverLANManagerTCP(t *testing.T) {
 		t.Fatalf("svc.Start: %v", err)
 	}
 
-	// 3. NDJSON clipboard API still works simultaneously on the exact same TCP port.
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
-	if err != nil {
-		t.Fatalf("dial NDJSON: %v", err)
-	}
-	_, _ = fmt.Fprintf(conn, `{"op":"get","token":%q}`+"\n", store.Token())
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	_ = conn.Close()
-	if err != nil {
-		t.Fatalf("read NDJSON: %v", err)
-	}
-	var ndResp lanResponse
-	if err := json.Unmarshal([]byte(line), &ndResp); err != nil || !ndResp.OK || ndResp.Text == nil || *ndResp.Text != "hello-lan" {
-		t.Fatalf("unexpected NDJSON response while pairing active: %q", line)
+	// 3. The clipboard exchange still works simultaneously on the exact same TCP port.
+	if got := lanCall(t, addr, store.Token(), `{"op":"get"}`); got != `{"ok":true,"text":"hello-lan"}` {
+		t.Fatalf("unexpected clipboard response while pairing active: %s", got)
 	}
 
 	// 4. Phone fetches form and downloads personalized flyclip.lua with PIN.

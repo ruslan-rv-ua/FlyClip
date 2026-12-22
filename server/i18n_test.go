@@ -110,18 +110,21 @@ func TestHelpNamesMatchInterface(t *testing.T) {
 		"ui.help_address_result": {"pairing.closed_heading"},
 		"ui.help_pin_2":          {"ui.plugin_wifi_start"},
 		"ui.help_networks_2":     {"ui.plugin_ip_label"},
+		"ui.token_short_warning": {"ui.token_regenerate"},
 	}
 	quote := map[string][2]string{"uk": {"«", "»"}, "en": {"“", "”"}}
 	spoken := map[string]map[string][]string{
 		"uk": {
-			"ui.help_check_1":    {"Надіслано на ПК"},
-			"ui.help_check_3":    {"Отримано з ПК"},
-			"ui.help_nopc_intro": {"Не вдалося підключитися до ПК", "Час очікування підключення до ПК вичерпано"},
+			"ui.help_check_1":     {"Надіслано на ПК"},
+			"ui.help_check_3":     {"Отримано з ПК"},
+			"ui.help_nopc_intro":  {"Не вдалося підключитися до ПК", "Час очікування підключення до ПК вичерпано"},
+			"ui.help_stale_intro": {"Некоректна відповідь сервера ПК", "Невірний токен доступу"},
 		},
 		"en": {
-			"ui.help_check_1":    {"Sent to PC"},
-			"ui.help_check_3":    {"Received from PC"},
-			"ui.help_nopc_intro": {"Could not connect to PC", "Connection to PC timed out"},
+			"ui.help_check_1":     {"Sent to PC"},
+			"ui.help_check_3":     {"Received from PC"},
+			"ui.help_nopc_intro":  {"Could not connect to PC", "Connection to PC timed out"},
+			"ui.help_stale_intro": {"Invalid response from PC", "Invalid access token"},
 		},
 	}
 	for lang, q := range quote {

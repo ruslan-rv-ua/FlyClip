@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,12 @@ var syncCorpus = []syncCase{
 	{"mixed_scripts", "English • Українська • 日本語 • 한국어 • العربية • עברית • Ελληνικά • हिन्दी"},
 	{"large_256k", strings.Repeat("Тест123🚀 рядок\n", 256*1024/24)},
 }
+
+// The longest texts that fit in 1 MiB of JSON.
+var (
+	longestSentText     = strings.Repeat("a", 1<<20-len(`{"op":"set","text":""}`))
+	longestReceivedText = strings.Repeat("a", 1<<20-len(`{"ok":true,"text":""}`))
+)
 
 func runSyncTests(t *testing.T, in *instance) {
 	addr := in.lanAddr()
@@ -63,24 +70,37 @@ func runSyncTests(t *testing.T, in *instance) {
 		}
 	})
 
-	t.Run("near_1MiB_limit", func(t *testing.T) {
-		text := strings.Repeat("a", 1_000_000)
-		resp, err := lanCall(addr, lanRequest{Op: "set", Token: in.cfg.Token, Text: strPtr(text)})
+	t.Run("exactly_1MiB", func(t *testing.T) {
+		resp, err := lanCall(addr, lanRequest{Op: "set", Token: in.cfg.Token, Text: strPtr(longestSentText)})
 		if err != nil || !resp.OK {
-			t.Fatalf("set near limit: resp=%+v err=%v", resp, err)
+			t.Fatalf("set of 1 MiB: resp=%+v err=%v", resp, err)
 		}
-		assertSameText(t, "Windows clipboard", mustReadClipboard(t), text)
+		assertSameText(t, "Windows clipboard", mustReadClipboard(t), longestSentText)
+
+		mustWriteClipboard(t, longestReceivedText)
+		resp, err = lanCall(addr, lanRequest{Op: "get", Token: in.cfg.Token})
+		if err != nil || !resp.OK || resp.Text == nil {
+			t.Fatalf("get of 1 MiB: ok=%v error=%q err=%v", resp.OK, resp.Error, err)
+		}
+		assertSameText(t, "text received by Android", *resp.Text, longestReceivedText)
+
+		mustWriteClipboard(t, longestReceivedText+"a")
+		resp, err = lanCall(addr, lanRequest{Op: "get", Token: in.cfg.Token})
+		if err != nil || resp.OK || resp.Error != "payload_too_large" {
+			t.Fatalf("get over 1 MiB: ok=%v error=%q err=%v, want payload_too_large", resp.OK, resp.Error, err)
+		}
 	})
 
 	t.Run("over_1MiB_rejected_and_clipboard_kept", func(t *testing.T) {
 		mustWriteClipboard(t, "keep me")
-		text := strings.Repeat("b", 1100*1024)
-		resp, err := lanCall(addr, lanRequest{Op: "set", Token: in.cfg.Token, Text: strPtr(text)})
-		if err != nil {
-			t.Fatalf("set over limit: %v", err)
-		}
-		if resp.OK || resp.Error != "payload_too_large" {
-			t.Fatalf("want payload_too_large, got %+v", resp)
+		for _, text := range []string{longestSentText + "a", strings.Repeat("b", 1100*1024)} {
+			resp, err := lanCall(addr, lanRequest{Op: "set", Token: in.cfg.Token, Text: strPtr(text)})
+			if err != nil {
+				t.Fatalf("set over limit: %v", err)
+			}
+			if resp.OK || resp.Error != "payload_too_large" {
+				t.Fatalf("want payload_too_large, got %+v", resp)
+			}
 		}
 		assertSameText(t, "Windows clipboard", mustReadClipboard(t), "keep me")
 	})
@@ -101,6 +121,25 @@ func runSyncTests(t *testing.T, in *instance) {
 		}
 		if resp.OK || resp.Error != "unauthorized" {
 			t.Fatalf("want unauthorized, got %+v", resp)
+		}
+		assertSameText(t, "Windows clipboard", mustReadClipboard(t), "do not touch")
+	})
+
+	t.Run("unencrypted_request_rejected_and_clipboard_kept", func(t *testing.T) {
+		mustWriteClipboard(t, "do not touch")
+		for _, line := range []string{
+			fmt.Sprintf(`{"op":"get","token":%q}`, in.cfg.Token),
+			fmt.Sprintf(`{"op":"set","token":%q,"text":"hacked"}`, in.cfg.Token),
+		} {
+			conn, err := dialLAN(addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, err := conn.exchange([]byte(line + "\n"))
+			_ = conn.Close()
+			if want := `{"ok":false,"error":"bad_request"}` + "\n"; err != nil || string(answer) != want {
+				t.Fatalf("answer to an unencrypted request = %q, %v, want %q", answer, err, want)
+			}
 		}
 		assertSameText(t, "Windows clipboard", mustReadClipboard(t), "do not touch")
 	})

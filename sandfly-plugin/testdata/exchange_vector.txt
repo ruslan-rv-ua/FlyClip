@@ -1,0 +1,19 @@
+# One "get" exchange with every value fixed. The program and the plugin are both tested against it.
+# It was made with Node.js (crypto module), so neither of them is checked only against itself:
+#   key   = SHA-256(token)
+#   frame = "FC2:" + Base64(nonce + AES-256-GCM(key, nonce, json, aad = nonce of the frame above) + tag)
+# Frames 1 and 3 come from the phone, 2 and 4 from the PC.
+token=Мій токен 🔑 2026
+key=acb7511d3b085a46afcc3e9a5443ce46c33cb494efd93447eda1a73114b5627c
+nonce1=a1a2a3a4a5a6a7a8a9aaabac
+json1={"op":"ping"}
+frame1=FC2:oaKjpKWmp6ipqquswHXxXI2j14Do+2Ek/9e4PUEixQF84jCcsWLt09Q=
+nonce2=00112233445566778899aabb
+json2={"ok":true}
+frame2=FC2:ABEiM0RVZneImaq7GBvMk+sr257cfqcrfcGoIl75bzPXCq2VMe3O
+nonce3=0f1e2d3c4b5a69788796a5b4
+json3={"op":"get"}
+frame3=FC2:Dx4tPEtaaXiHlqW0V6Kx5kHGsUx7tfLw5VVyijBP4vW6Gc8m9d0TLQ==
+nonce4=ffeeddccbbaa998877665544
+json4={"ok":true,"text":"Привіт, FlyClip! 🚀\nДругий рядок"}
+frame4=FC2:/+7dzLuqmYh3ZlVEOavlCUc2/22Dn8sn6shs0KS4X9sdgSt9blrM1ofIHNA6dEUizao+lUw+7KcmPN9T+uGJbdPmXrW4ldnClP+AWeihiuDyAaQyllBJa3xjl9RVzqsX+tjpjc4=

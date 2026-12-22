@@ -5,7 +5,11 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -258,11 +262,12 @@ func (in *instance) stop(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// LAN NDJSON client (behaves like the SandFly plugin: one request line, one response line)
+// LAN client. It encrypts on its own, without the code of the server, and behaves like the SandFly
+// plugin: a ping first, then the request on the same connection.
 
 type lanRequest struct {
 	Op    string  `json:"op"`
-	Token string  `json:"token"`
+	Token string  `json:"-"` // the key, never sent
 	Text  *string `json:"text,omitempty"`
 }
 
@@ -273,35 +278,84 @@ type lanResponse struct {
 }
 
 func lanCall(addr string, req lanRequest) (lanResponse, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf) // Encode appends '\n' (NDJSON frame terminator)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(req); err != nil {
-		return lanResponse{}, err
-	}
-	raw, err := lanExchange(addr, buf.Bytes())
+	conn, err := dialLAN(addr)
 	if err != nil {
 		return lanResponse{}, err
 	}
-	var resp lanResponse
-	if err := json.Unmarshal(bytes.TrimRight(raw, "\r\n"), &resp); err != nil {
-		return lanResponse{}, fmt.Errorf("decode response %q: %w", truncate(string(raw), 200), err)
+	defer conn.Close()
+
+	key := sha256.Sum256([]byte(req.Token))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return lanResponse{}, err
 	}
-	return resp, nil
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return lanResponse{}, err
+	}
+	var prev []byte // nonce of the frame before, in either direction
+	call := func(req lanRequest) (lanResponse, error) {
+		payload, err := json.Marshal(req)
+		if err != nil {
+			return lanResponse{}, err
+		}
+		nonce := make([]byte, gcm.NonceSize())
+		_, _ = rand.Read(nonce)
+		frame := "FC2:" + base64.StdEncoding.EncodeToString(gcm.Seal(bytes.Clone(nonce), nonce, payload, prev)) + "\n"
+		line, err := conn.exchange([]byte(frame))
+		if err != nil {
+			return lanResponse{}, err
+		}
+		answer := strings.TrimRight(string(line), "\r\n")
+		if encoded, ok := strings.CutPrefix(answer, "FC2:"); ok {
+			sealed, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil || len(sealed) < len(nonce) {
+				return lanResponse{}, fmt.Errorf("bad frame %q", truncate(answer, 200))
+			}
+			plain, err := gcm.Open(nil, sealed[:len(nonce)], sealed[len(nonce):], nonce)
+			if err != nil {
+				return lanResponse{}, fmt.Errorf("decrypt the answer: %w", err)
+			}
+			prev = sealed[:len(nonce)]
+			answer = string(plain)
+		} else if strings.Contains(answer, `"ok":true`) {
+			return lanResponse{}, fmt.Errorf("unencrypted answer %q", truncate(answer, 200))
+		}
+		var resp lanResponse
+		if err := json.Unmarshal([]byte(answer), &resp); err != nil {
+			return lanResponse{}, fmt.Errorf("decode response %q: %w", truncate(answer, 200), err)
+		}
+		return resp, nil
+	}
+
+	resp, err := call(lanRequest{Op: "ping"})
+	if err != nil || !resp.OK || req.Op == "ping" {
+		return resp, err
+	}
+	return call(req)
 }
 
-// lanExchange writes frame bytes and returns the raw response up to and including '\n' (or EOF).
-func lanExchange(addr string, frame []byte) ([]byte, error) {
+// lanConn is one connection to the LAN port.
+type lanConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func dialLAN(addr string) (*lanConn, error) {
 	conn, err := net.DialTimeout("tcp", addr, ioTimeout)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(ioTimeout))
-	if _, err := conn.Write(frame); err != nil {
+	return &lanConn{Conn: conn, br: bufio.NewReaderSize(conn, 64*1024)}, nil
+}
+
+// exchange writes frame bytes and returns the raw response up to and including '\n' (or EOF).
+func (c *lanConn) exchange(frame []byte) ([]byte, error) {
+	if _, err := c.Write(frame); err != nil {
 		return nil, err
 	}
-	line, err := bufio.NewReaderSize(conn, 64*1024).ReadBytes('\n')
+	line, err := c.br.ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
