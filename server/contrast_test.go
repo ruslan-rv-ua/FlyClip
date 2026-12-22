@@ -62,19 +62,38 @@ func assertContrast(t *testing.T, colors map[string]string, a, b string, min flo
 	}
 }
 
-func TestWebUIButtonContrast(t *testing.T) {
+// TestWebUIContrast checks every pair of colours that style.css puts next to each other.
+func TestWebUIContrast(t *testing.T) {
+	const text, edge = 4.5, 3 // WCAG AA: text; borders of controls and the focus outline
+	// The page, the windows and fields, the window of the transfer in place, the log.
+	backgrounds := []string{"--bg", "--surface", "--surface-subtle", "--code-bg"}
+
 	ui, _ := newTestWebUI(t, "en", nil)
 	for theme, colors := range themeColors(t, getWebUIPage(t, ui, "/static/style.css")) {
 		t.Run(theme, func(t *testing.T) {
-			for _, bg := range []string{"--btn-primary-top", "--btn-primary-bottom", "--btn-primary-hover"} {
-				assertContrast(t, colors, "--accent-text", bg, 4.5)
-			}
-			for _, border := range []string{"--secondary-border", "--secondary-border-hover"} {
-				for _, around := range []string{"--surface", "--surface-subtle", "--bg"} {
-					assertContrast(t, colors, border, around, 3)
+			for _, bg := range backgrounds {
+				for _, color := range []string{"--text", "--muted", "--accent", "--err-text"} {
+					assertContrast(t, colors, color, bg, text)
+				}
+				for _, color := range []string{
+					"--control-border", "--control-border-hover", "--accent", "--ok-border", "--err-border", "--focus",
+				} {
+					assertContrast(t, colors, color, bg, edge)
 				}
 			}
-			assertContrast(t, colors, "--accent", "--surface", 3)
+
+			// Buttons: blue, and the others under the pointer.
+			for _, bg := range []string{"--accent", "--accent-hover"} {
+				assertContrast(t, colors, "--accent-text", bg, text)
+			}
+			for _, color := range []string{"--text", "--accent"} {
+				assertContrast(t, colors, color, "--control-hover", text)
+			}
+
+			// Messages, the "copied" button, the red button under the pointer.
+			for _, kind := range []string{"--ok", "--err", "--warn"} {
+				assertContrast(t, colors, kind+"-text", kind+"-bg", text)
+			}
 		})
 	}
 }

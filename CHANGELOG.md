@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The settings and activity log pages no longer show text from their address as a message from FlyClip. Before, a link on any website could make FlyClip show a made-up message.
 - Without JavaScript in the browser, the one-time code of the Wi-Fi transfer no longer gets into the page address and the browser history.
 
+### Changed
+
+- The settings page, the activity log, the help, and the exit pages have a new, calmer look with larger text and fewer frames, in the light and the dark theme. The texts, their order, and the keyboard use are the same.
+
 ### Fixed
 
 - Pressing Enter in the port or access token field of the settings page now saves the settings. Before, it put a new access token into the form and did not save the port.
