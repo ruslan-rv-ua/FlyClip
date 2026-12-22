@@ -10,6 +10,7 @@
 -- Stdio protocol (one line per message, base64 payloads, "-" means empty):
 --   Lua -> Go  : READY                          plugin loaded with manifest default settings
 --   Go  -> Lua : SEND <b64 android clipboard>   run send_to_pc with this Android clipboard
+--   Go  -> Lua : SENDNOFOCUS <b64 android clipboard>  the same, but the overlay never gets window focus
 --   Go  -> Lua : GET <b64 android clipboard>    run get_from_pc starting from this Android clipboard
 --   Go  -> Lua : QUIT
 --   Lua -> Go  : FRAME <host> <port> <b64 frame>
@@ -266,7 +267,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- SandFly runtime emulation
 
-local state = { clipboard = '', messages = {}, clock_ms = 1000, active_overlay = nil }
+local state = { clipboard = '', messages = {}, clock_ms = 1000, active_overlay = nil, focus_blocked = false }
 local main_queue = {}
 
 local function pump_main_looper()
@@ -278,7 +279,7 @@ local function pump_main_looper()
       task:run()
     end
   end
-  if state.active_overlay then
+  if state.active_overlay and not state.focus_blocked then
     state.active_overlay._focused = true
   end
 end
@@ -399,18 +400,16 @@ local LayoutParamsClass = {
   FLAG_NOT_TOUCH_MODAL = 0x00000020,
   FLAG_ALT_FOCUSABLE_IM = 0x00020000,
   SOFT_INPUT_STATE_UNCHANGED = 1,
-  SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3,
 }
 local WindowManagerObj = {
   addView = function(_, view, params)
     assert(params.type == 2032, 'overlay must be TYPE_ACCESSIBILITY_OVERLAY')
     assert((params.flags & 0x00000008) == 0, 'overlay must not set FLAG_NOT_FOCUSABLE')
+    assert((params.flags & 0x00020000) ~= 0, 'overlay must set FLAG_ALT_FOCUSABLE_IM')
     view._focused = false
     state.active_overlay = view
   end,
-  updateViewLayout = function(_, view, _)
-    assert(state.active_overlay == view, 'updateViewLayout on inactive view')
-  end,
+  updateViewLayout = function() state.overlay_updated = true end,
   removeView = function(_, view)
     if state.active_overlay == view then
       view._focused = false
@@ -425,10 +424,6 @@ local ServiceObj = {
   end,
 }
 local SandFlyServiceClass = { getInstance = function() return ServiceObj end }
-local StandardCharsetsClass = { UTF_8 = 'UTF-8' }
-local ClipboardHistoryClass = {
-  entries = function() return { size = function() return 0 end } end,
-}
 
 local java = {
   import = function(name)
@@ -441,9 +436,7 @@ local java = {
     if name == 'android.view.View' then return ViewClass end
     if name == 'android.graphics.PixelFormat' then return PixelFormatClass end
     if name == 'android.view.WindowManager$LayoutParams' then return LayoutParamsClass end
-    if name == 'java.nio.charset.StandardCharsets' then return StandardCharsetsClass end
     if name == 'io.github.aaron_gh.sandfly.screenreader.SandFlyService' then return SandFlyServiceClass end
-    if name == 'io.github.aaron_gh.sandfly.utils.ClipboardHistory' then return ClipboardHistoryClass end
     error('ClassNotFoundException: ' .. tostring(name))
   end,
   new = function(cls, a, b)
@@ -496,15 +489,17 @@ for line in io.stdin:lines() do
   local cmd, arg1 = line:match('^(%u+)%s*(%S*)%s*$')
   if cmd == 'QUIT' then
     break
-  elseif cmd == 'SEND' or cmd == 'GET' then
+  elseif cmd == 'SEND' or cmd == 'SENDNOFOCUS' or cmd == 'GET' then
     state.clipboard = wire_decode(arg1)
     state.messages = {}
-    if cmd == 'SEND' then
-      sf.commands.send_to_pc()
-    else
+    state.focus_blocked = cmd == 'SENDNOFOCUS'
+    if cmd == 'GET' then
       sf.commands.get_from_pc()
+    else
+      sf.commands.send_to_pc()
     end
     assert(state.active_overlay == nil, 'overlay view leaked after command')
+    assert(not state.overlay_updated, 'overlay must not change once shown')
     send_line('DONE', wire_encode(table.concat(state.messages, ' | ')), wire_encode(state.clipboard))
   else
     error('bridge: unknown command line: ' .. line)

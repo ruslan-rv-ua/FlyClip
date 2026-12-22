@@ -42,6 +42,11 @@
   let pairingCancelInFlight = false;
   const canShowModal = Boolean(pairingDialog && typeof pairingDialog.showModal === "function");
 
+  const helpLink = document.getElementById("help-link");
+  const helpBtn = document.getElementById("help-btn");
+  const helpDialog = document.getElementById("help-dialog");
+  const helpCloseBtn = document.getElementById("help-close-btn");
+
   const copiedTimers = new WeakMap();
 
   let lastShortWarningVisible = Boolean(
@@ -232,7 +237,7 @@
           updateShortTokenWarning();
         }
         if (data.config && data.config.lan_port) {
-          currentLANPort = Number(data.config.lan_port);
+          setLANPort(data.config.lan_port);
           updateSelectedPluginIPUI();
         }
         if (data.pairing_closed) {
@@ -252,6 +257,20 @@
         if (saveBtn) saveBtn.disabled = false;
       }
     });
+  }
+
+  // The firewall command in the help contains the LAN port, which can change without a reload.
+  function setLANPort(port) {
+    currentLANPort = Number(port);
+    document.querySelectorAll(".help-lan-port").forEach(function (el) {
+      el.textContent = String(currentLANPort);
+    });
+  }
+
+  function closeHelpDialog() {
+    if (helpDialog && helpDialog.classList.contains("is-modal") && helpDialog.open) {
+      helpDialog.close();
+    }
   }
 
   function getSelectedPluginIP() {
@@ -315,6 +334,9 @@
     if (!pairingDialog) return;
     if (canShowModal) {
       if (pairingDialogIsModal) return;
+      // Never stack the two windows. Closing the help first also returns the focus to the page,
+      // so the transfer dialog does not remember a place inside the closed help.
+      closeHelpDialog();
       if (pairingDialog.open) {
         // Server-rendered in-place fallback (page loaded during a transfer): reopen it as a modal.
         pairingDialog.close();
@@ -379,7 +401,7 @@
     // A status poll sent before a cancel request must not reopen the dialog.
     if (pairingCancelInFlight) return;
     if (data.lan_port) {
-      currentLANPort = Number(data.lan_port);
+      setLANPort(data.lan_port);
     }
 
     const st = data.status;
@@ -572,6 +594,23 @@
         cancelPairing(true);
       }
     });
+  }
+
+  // The help is rendered open in the page. Turn it into a modal dialog behind the help button;
+  // browsers without showModal() keep the in-place help and the link to it. This runs before the
+  // transfer dialog below opens by itself.
+  if (helpDialog && helpBtn && helpLink && helpCloseBtn && typeof helpDialog.showModal === "function") {
+    helpDialog.close();
+    helpDialog.classList.add("is-modal");
+    helpCloseBtn.hidden = false;
+    helpLink.hidden = true;
+    helpBtn.hidden = false;
+    helpBtn.addEventListener("click", function () {
+      // Focus moves to the close button at the top; on close the browser returns it to helpBtn.
+      helpDialog.showModal();
+      helpDialog.scrollTop = 0;
+    });
+    helpCloseBtn.addEventListener("click", closeHelpDialog);
   }
 
   if (pluginCard && pluginCard.getAttribute("data-pairing-active") === "1" && watchedSessionID > 0) {

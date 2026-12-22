@@ -1,15 +1,15 @@
 ---
 id: TASK-6
 title: Налаштувати GitHub Release workflow та Scoop-маніфест
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T07:53:48Z'
-updated_date: '2026-12-22T10:06:49Z'
+updated_date: '2026-12-22T10:12:29Z'
 field_updated_at:
-  status: '2026-12-22T09:33:36.630Z'
+  status: '2026-12-22T10:12:29.463Z'
   assignee: '2026-12-22T09:33:36.630Z'
-  content: '2026-12-22T10:06:49.265Z'
+  content: '2026-12-22T10:12:28.154Z'
 labels:
   - release
   - scoop
@@ -26,8 +26,24 @@ dependencies:
 documentation:
   - doc-1
   - doc-2
+  - doc-3
 decisions:
   - decision-6
+modified_files:
+  - .github/workflows/release.yml
+  - .github/release-footer.md
+  - .gitflow
+  - .gitignore
+  - CHANGELOG.md
+  - README.md
+  - README.uk.md
+  - packaging/scoop/flyclip.json
+  - server/main.go
+  - server/winres/winres.json
+  - server/winres/icon.png
+  - server/winres_test.go
+  - sandfly-plugin/flyclip_test.go
+  - e2e/portability_test.go
 priority: medium
 type: chore
 ordinal: 6000
@@ -37,6 +53,11 @@ workflow_history:
   - at: '2026-12-22T09:33:36Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-22T10:12:28Z'
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]}
+  - at: '2026-12-22T10:12:29Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -56,20 +77,20 @@ README вже радить встановлювати FlyClip командою `
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Workflow .github/workflows/release.yml на тег v* звіряє тег із файлом VERSION, виконує go vet і go test, серед них тести плагіна на Lua 5.4 (без Lua запуск падає, а не пропускає їх), і лише після цього публікує FlyClip-v<version>-x64.exe, FlyClip-v<version>-x64.exe.sha256 (<hex64> *<ім'я>) та чистий flyclip.lua з порожніми IP і токеном
-- [ ] #2 Той самий workflow можна запустити вручну без публікації: він виконує ті самі перевірки та збірку й дає завантажити exe, але не створює ні тегу, ні випуску
-- [ ] #3 FlyClip.exe має значок із тим самим малюнком, що в треї, і відомості про програму (назва, опис, автор, версія); workflow не публікує exe, версія якого не збігається з тегом
-- [ ] #4 Текст сторінки випуску складається з розділу цієї версії в CHANGELOG.md і постійного блоку англійською: який файл для чого, як встановити через Scoop і що налаштований плагін видає сама програма; якщо розділу немає або він порожній, випуск не публікується
-- [ ] #5 Створено CHANGELOG.md у форматі Keep a Changelog 1.1.0 (з посиланням на Semantic Versioning): розділ [Unreleased] і розділ [0.1.0] з датою релізу та одним пунктом «Initial release», внизу — посилання порівняння версій на GitHub; лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
-- [ ] #6 У .gitflow для гілок release і hotfix записано tagprefix = v, і git flow release finish створює тег v0.1.0, а не 0.1.0
-- [ ] #7 Тест перевіряє, що версія в маніфесті sandfly-plugin/flyclip.lua збігається з файлом VERSION
-- [ ] #8 Створено packaging/scoop/flyclip.json із фрагментом #/FlyClip.exe, bin, shortcuts, persist: "data", checkver: "github", autoupdate через $url.sha256 і полем notes: воно нагадує закрити FlyClip перед scoop update і дає посилання на розділ README про брандмауер, без самої команди
-- [ ] #9 Обидва README пояснюють для встановлення через Scoop: дозвіл брандмауера для програми діє лише для однієї версії, тому потрібне правило для порту, а перед scoop update FlyClip треба закрити з трею
-- [ ] #10 Пробний випуск v0.1.0-rc.1 позначено pre-release; на його сторінці рівно 3 файли, .sha256 має правильний формат і хеш, flyclip.lua не містить IP чи токена, а програма показує версію 0.1.0-rc.1
-- [ ] #11 Копія маніфесту з версією та хешем rc.1 проходить scoop info і scoop install без помилок, FlyClip запускається з меню «Пуск», а data\ коректно монтується через Scoop persist
-- [ ] #12 У Backlog є короткий документ «Випуск релізу»: кроки по порядку, оновлення Scoop і місця, де легко помилитися
-- [ ] #13 Випущено 0.1.0: тег v0.1.0 стоїть у main, випуск на GitHub має ті самі 3 файли й позначку Latest
-- [ ] #14 FlyClip є в ruslan-rv-ua/scoop-bucket (bucket/flyclip.json і розділ у README), перевірка CI там пройшла, і scoop install flyclip встановлює 0.1.0
+- [x] #1 Workflow .github/workflows/release.yml на тег v* звіряє тег із файлом VERSION, виконує go vet і go test, серед них тести плагіна на Lua 5.4 (без Lua запуск падає, а не пропускає їх), і лише після цього публікує FlyClip-v<version>-x64.exe, FlyClip-v<version>-x64.exe.sha256 (<hex64> *<ім'я>) та чистий flyclip.lua з порожніми IP і токеном
+- [x] #2 Той самий workflow можна запустити вручну без публікації: він виконує ті самі перевірки та збірку й дає завантажити exe, але не створює ні тегу, ні випуску
+- [x] #3 FlyClip.exe має значок із тим самим малюнком, що в треї, і відомості про програму (назва, опис, автор, версія); workflow не публікує exe, версія якого не збігається з тегом
+- [x] #4 Текст сторінки випуску складається з розділу цієї версії в CHANGELOG.md і постійного блоку англійською: який файл для чого, як встановити через Scoop і що налаштований плагін видає сама програма; якщо розділу немає або він порожній, випуск не публікується
+- [x] #5 Створено CHANGELOG.md у форматі Keep a Changelog 1.1.0 (з посиланням на Semantic Versioning): розділ [Unreleased] і розділ [0.1.0] з датою релізу та одним пунктом «Initial release», внизу — посилання порівняння версій на GitHub; лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
+- [x] #6 У .gitflow для гілок release і hotfix записано tagprefix = v, і git flow release finish створює тег v0.1.0, а не 0.1.0
+- [x] #7 Тест перевіряє, що версія в маніфесті sandfly-plugin/flyclip.lua збігається з файлом VERSION
+- [x] #8 Створено packaging/scoop/flyclip.json із фрагментом #/FlyClip.exe, bin, shortcuts, persist: "data", checkver: "github", autoupdate через $url.sha256 і полем notes: воно нагадує закрити FlyClip перед scoop update і дає посилання на розділ README про брандмауер, без самої команди
+- [x] #9 Обидва README пояснюють для встановлення через Scoop: дозвіл брандмауера для програми діє лише для однієї версії, тому потрібне правило для порту, а перед scoop update FlyClip треба закрити з трею
+- [x] #10 Пробний випуск v0.1.0-rc.1 позначено pre-release; на його сторінці рівно 3 файли, .sha256 має правильний формат і хеш, flyclip.lua не містить IP чи токена, а програма показує версію 0.1.0-rc.1
+- [x] #11 Копія маніфесту з версією та хешем rc.1 проходить scoop info і scoop install без помилок, FlyClip запускається з меню «Пуск», а data\ коректно монтується через Scoop persist
+- [x] #12 У Backlog є короткий документ «Випуск релізу»: кроки по порядку, оновлення Scoop і місця, де легко помилитися
+- [x] #13 Випущено 0.1.0: тег v0.1.0 стоїть у main, випуск на GitHub має ті самі 3 файли й позначку Latest
+- [x] #14 FlyClip є в ruslan-rv-ua/scoop-bucket (bucket/flyclip.json і розділ у README), перевірка CI там пройшла, і scoop install flyclip встановлює 0.1.0
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -121,3 +142,18 @@ README вже радить встановлювати FlyClip командою `
 - Брандмауер: коли правило для порту 8765 уже було, Windows під час першого запуску не питала про дозвіл, і правила для програми не з'явилося. Що лишається після скасування запиту, не перевірено: запиту не було.
 - Наскрізний тест portability падав через застарілий перелік файлів (не знав про flyclip.log); тест виправлено.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+FlyClip 0.1.0 випущено: тег v0.1.0 у main, на сторінці GitHub 3 файли й позначка Latest. FlyClip додано в ruslan-rv-ua/scoop-bucket (коміт 6ef4166, CI пройшла), scoop install flyclip встановлює 0.1.0.
+
+Перевірено:
+- запуски Release для v0.1.0-rc.1 (51027306213) і v0.1.0 (51030203132) успішні, тести плагіна йшли на Lua 5.4.8;
+- ручний запуск 51030283615: build успішний, publish пропущено, нового тегу й випуску немає, exe можна завантажити;
+- хибний тег, відсутній чи порожній розділ CHANGELOG, відсутність Lua і різні версії плагіна та VERSION зупиняють перевірку (перевірено локально);
+- go vet, go test і наскрізні тести пройшли перед тегом rc.1; потім змінилися лише README і Backlog;
+- rc.1 встановлено через Scoop, запущено з меню «Пуск», data є junction; checkver з -ForceUpdate не змінює маніфест у bucket.
+
+Не з'ясовано: чому перші два відправлення тегу rc.1 не запустили workflow; що лишається в брандмауері після скасування запиту (з правилом для порту запиту не було).
+<!-- SECTION:FINAL_SUMMARY:END -->

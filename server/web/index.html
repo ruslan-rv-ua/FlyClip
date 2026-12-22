@@ -1,3 +1,10 @@
+{{define "help-body" -}}
+{{with .Intro}}<p>{{.}}</p>{{end}}
+{{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
+{{if .Points}}<ul>{{range .Points}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .FirewallPort}}<p><code class="value-code help-command">New-NetFirewallRule -DisplayName "FlyClip LAN (TCP <span class="help-lan-port">{{.FirewallPort}}</span>)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort <span class="help-lan-port">{{.FirewallPort}}</span> -Profile Private</code></p>{{end}}
+{{with .Note}}<p>{{.}}</p>{{end}}
+{{- end -}}
 <!doctype html>
 <html lang="{{.Lang}}">
 <head>
@@ -27,6 +34,23 @@
         </div>
       </div>
       <div class="meta-bar">
+        <!-- The link leads to the in-place help; app.js replaces it with the button when it can open the help as a modal dialog. -->
+        <a id="help-link" class="btn btn-secondary btn-compact" href="#help-dialog">
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
+            <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
+          </svg>
+          <span>{{.T.HelpButton}}</span>
+        </a>
+        <button type="button" id="help-btn" class="btn btn-secondary btn-compact" aria-haspopup="dialog" hidden>
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
+            <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
+          </svg>
+          <span>{{.T.HelpButton}}</span>
+        </button>
         <a id="nav-log-link" class="btn btn-secondary btn-compact" href="/log">
           <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -51,69 +75,151 @@
       </div>
 
       <div class="dashboard-grid">
-        <section class="card card-conn" aria-labelledby="conn-heading">
+        <section
+          class="card card-plugin"
+          aria-labelledby="plugin-heading"
+          data-lan-port="{{.SavedLANPort}}"
+          data-selected-ip="{{.SelectedPluginIP}}"
+          data-pairing-active="{{if .Pairing.Active}}1{{else}}0{{end}}"
+          data-pairing-session-id="{{.Pairing.SessionID}}"
+          data-pairing-remaining="{{.Pairing.RemainingSeconds}}">
           <div class="section-head">
             <span class="section-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                <circle cx="12" cy="19.5" r="1"></circle>
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
             </span>
-            <h2 id="conn-heading">{{.T.StatusSection}}</h2>
+            <h2 id="plugin-heading">{{.T.PluginSection}}</h2>
           </div>
 
-          <div class="field">
-            <span id="lan-ip-label" class="field-label">{{.T.LANIPLabel}}</span>
-            {{if .Network.PrimaryIP}}
-            <div class="ip-hero">
-              <code id="primary-ip" class="value-code value-code-hero" aria-labelledby="lan-ip-label">{{.Network.PrimaryIP}}</code>
-              <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.Network.PrimaryIP}}" data-copy-kind="ip" aria-label="{{.T.CopyIPAria}}">
-                <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="9" y="9" width="11" height="11" rx="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-                <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-                <span>{{.T.Copy}}</span>
-              </button>
-            </div>
-            {{else}}
-            <p class="muted">{{.T.LANIPUnavailable}}</p>
-            {{end}}
-          </div>
+          <p class="plugin-intro">{{.T.PluginIntro}}</p>
 
-          {{if .OtherIPs}}
-          <details class="sub-details">
-            <summary>
-              <span>{{.T.OtherIPsSummary}}</span>
-              <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
+          {{if gt (len .PluginIPOptions) 1}}
+          <div class="field plugin-ip-field">
+            <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
+            <select id="plugin-ip" name="plugin_ip" aria-describedby="plugin-ip-hint">
+              {{range .PluginIPOptions}}
+              <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
+              {{end}}
+            </select>
+            <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
+          </div>
+          {{end}}
+
+          {{if not .SelectedPluginIP}}
+          <p id="plugin-no-ip-warning" class="warning plugin-no-ip-warning">{{.T.PluginNoIPWarning}}</p>
+          {{end}}
+
+          <div class="plugin-actions">
+            <a id="download-plugin-link" class="btn btn-primary" href="{{.DownloadPluginURL}}" download="flyclip.lua" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-            </summary>
-            <ul class="ip-list">
-              {{range .OtherIPs}}
-              <li class="ip-item">
-                <span class="ip-adapter">{{.Name}}</span>
-                <div class="ip-item-actions">
-                  <code class="value-code">{{.IP}}</code>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.IP}}" data-copy-kind="ip" aria-label="{{.CopyAria}}">
-                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <span>{{.T.PluginDownloadPC}}</span>
+            </a>
+
+            <form id="pairing-start-form" method="post" action="/pairing/start" {{if .Pairing.Active}}hidden{{end}}>
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" id="pairing-start-ip" name="ip" value="{{.SelectedPluginIP}}">
+              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note">
+                <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <circle cx="12" cy="19.5" r="1"></circle>
+                </svg>
+                <span>{{.T.PluginWiFiStart}}</span>
+              </button>
+            </form>
+          </div>
+
+          <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
+
+          <!--
+            The Wi-Fi transfer is shown in a dialog that is open exactly while the transfer is active.
+            With JavaScript, app.js turns it into a modal dialog (showModal) over the page; without
+            JavaScript, the server-rendered open attribute shows it in place inside this card.
+            The hidden #pairing-dialog-desc gives screen readers the address and the digit-by-digit
+            code as the dialog description, so they are announced as soon as the dialog opens.
+          -->
+          <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Active}}open{{end}}>
+            <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
+
+            <p id="pairing-steps" class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
+            <p id="pairing-dialog-desc" hidden><span id="pairing-desc-url">{{if .Pairing.URL}}{{.Pairing.URL}}{{else}}{{.Pairing.URLUnavailable}}{{end}}</span> <span id="pairing-desc-pin">{{.Pairing.PINAria}}</span></p>
+
+            <div class="pairing-main">
+            <div class="pairing-grid">
+              <div class="pairing-box">
+                <span id="pairing-url-label" class="field-label">{{.T.PairingURLLabel}}</span>
+                <div id="pairing-url-row" class="pairing-value-row" {{if not .Pairing.URL}}hidden{{end}}>
+                  <code id="pairing-url" class="value-code pairing-url" aria-labelledby="pairing-url-label">{{.Pairing.URL}}</code>
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-url" data-copy-kind="url" aria-label="{{.T.PairingCopyURLAria}}">
+                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
-                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>{{$.T.Copy}}</span>
+                    <span>{{.T.Copy}}</span>
                   </button>
                 </div>
-              </li>
-              {{end}}
-            </ul>
-          </details>
-          {{end}}
+                <p id="pairing-url-unavailable" class="muted" {{if .Pairing.URL}}hidden{{end}}>{{.Pairing.URLUnavailable}}</p>
+              </div>
+
+              <div class="pairing-box">
+                <span id="pairing-pin-label" class="field-label">{{.T.PairingPINLabel}}</span>
+                <div class="pairing-value-row">
+                  <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.PIN}}</code>
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{.T.PairingCopyPINAria}}">
+                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>{{.T.Copy}}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+              <!--
+                The QR code comes after the address and the code in reading order: for screen reader
+                users those stay the main way, the image only gets a short alt text. It is always
+                black on white (see qr_svg.go) and is hidden while there is no LAN IP to put in it.
+              -->
+              <div id="pairing-qr-box" class="pairing-qr-box" {{if not .Pairing.QRImageURL}}hidden{{end}}>
+                <img id="pairing-qr" class="pairing-qr" {{if .Pairing.QRImageURL}}src="{{.Pairing.QRImageURL}}"{{end}} alt="{{.T.PairingQRAlt}}" width="176" height="176">
+              </div>
+            </div>
+
+            <div class="pairing-meta">
+              <span>{{.T.PairingRemainingLabel}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
+              <span>{{.T.PairingAttemptsLabel}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
+            </div>
+
+            <!-- While the modal dialog is open the rest of the page is inert, so messages go here. -->
+            <div id="pairing-dialog-status" class="pairing-dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+
+            <div class="pairing-dialog-actions">
+              <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <button type="submit" id="pairing-cancel-btn" class="btn btn-danger" aria-keyshortcuts="Escape">
+                  <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                  <span>{{.T.PluginWiFiCancel}}</span>
+                </button>
+              </form>
+            </div>
+          </dialog>
         </section>
 
         <section class="card card-settings" aria-labelledby="settings-heading">
@@ -125,6 +231,60 @@
               </svg>
             </span>
             <h2 id="settings-heading">{{.T.SettingsSection}}</h2>
+          </div>
+
+          <div class="lan-address">
+            <div class="field">
+              <span id="lan-ip-label" class="field-label">{{.T.LANIPLabel}}</span>
+              {{if .Network.PrimaryIP}}
+              <div class="ip-hero">
+                <code id="primary-ip" class="value-code value-code-hero" aria-labelledby="lan-ip-label">{{.Network.PrimaryIP}}</code>
+                <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.Network.PrimaryIP}}" data-copy-kind="ip" aria-label="{{.T.CopyIPAria}}">
+                  <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span>{{.T.Copy}}</span>
+                </button>
+              </div>
+              {{else}}
+              <p class="muted">{{.T.LANIPUnavailable}}</p>
+              {{end}}
+            </div>
+
+            {{if .OtherIPs}}
+            <details class="sub-details">
+              <summary>
+                <span>{{.T.OtherIPsSummary}}</span>
+                <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </summary>
+              <ul class="ip-list">
+                {{range .OtherIPs}}
+                <li class="ip-item">
+                  <span class="ip-adapter">{{.Name}}</span>
+                  <div class="ip-item-actions">
+                    <code class="value-code">{{.IP}}</code>
+                    <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.IP}}" data-copy-kind="ip" aria-label="{{.CopyAria}}">
+                      <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                      <span>{{$.T.Copy}}</span>
+                    </button>
+                  </div>
+                </li>
+                {{end}}
+              </ul>
+            </details>
+            {{end}}
           </div>
 
           <form id="settings-form" method="post" action="/settings">
@@ -245,149 +405,6 @@
           </form>
         </section>
 
-        <section
-          class="card card-plugin"
-          aria-labelledby="plugin-heading"
-          data-lan-port="{{.SavedLANPort}}"
-          data-selected-ip="{{.SelectedPluginIP}}"
-          data-pairing-active="{{if .Pairing.Active}}1{{else}}0{{end}}"
-          data-pairing-session-id="{{.Pairing.SessionID}}"
-          data-pairing-remaining="{{.Pairing.RemainingSeconds}}">
-          <div class="section-head">
-            <span class="section-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-            </span>
-            <h2 id="plugin-heading">{{.T.PluginSection}}</h2>
-          </div>
-
-          <p class="plugin-intro">{{.T.PluginIntro}}</p>
-
-          {{if gt (len .PluginIPOptions) 1}}
-          <div class="field plugin-ip-field">
-            <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
-            <select id="plugin-ip" name="plugin_ip" aria-describedby="plugin-ip-hint">
-              {{range .PluginIPOptions}}
-              <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
-              {{end}}
-            </select>
-            <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
-          </div>
-          {{end}}
-
-          <div class="plugin-actions">
-            <a id="download-plugin-link" class="btn btn-primary" href="{{.DownloadPluginURL}}" download="flyclip.lua" aria-describedby="plugin-token-note">
-              <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              <span>{{.T.PluginDownloadPC}}</span>
-            </a>
-
-            <form id="pairing-start-form" method="post" action="/pairing/start" {{if .Pairing.Active}}hidden{{end}}>
-              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-              <input type="hidden" id="pairing-start-ip" name="ip" value="{{.SelectedPluginIP}}">
-              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" aria-describedby="plugin-token-note">
-                <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                  <circle cx="12" cy="19.5" r="1"></circle>
-                </svg>
-                <span>{{.T.PluginWiFiStart}}</span>
-              </button>
-            </form>
-          </div>
-
-          <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
-
-          <!--
-            The Wi-Fi transfer is shown in a dialog that is open exactly while the transfer is active.
-            With JavaScript, app.js turns it into a modal dialog (showModal) over the page; without
-            JavaScript, the server-rendered open attribute shows it in place inside this card.
-            The hidden #pairing-dialog-desc gives screen readers the address and the digit-by-digit
-            code as the dialog description, so they are announced as soon as the dialog opens.
-          -->
-          <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Active}}open{{end}}>
-            <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
-
-            <p id="pairing-steps" class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
-            <p id="pairing-dialog-desc" hidden><span id="pairing-desc-url">{{if .Pairing.URL}}{{.Pairing.URL}}{{else}}{{.Pairing.URLUnavailable}}{{end}}</span> <span id="pairing-desc-pin">{{.Pairing.PINAria}}</span></p>
-
-            <div class="pairing-main">
-            <div class="pairing-grid">
-              <div class="pairing-box">
-                <span id="pairing-url-label" class="field-label">{{.T.PairingURLLabel}}</span>
-                <div id="pairing-url-row" class="pairing-value-row" {{if not .Pairing.URL}}hidden{{end}}>
-                  <code id="pairing-url" class="value-code pairing-url" aria-labelledby="pairing-url-label">{{.Pairing.URL}}</code>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-url" data-copy-kind="url" aria-label="{{.T.PairingCopyURLAria}}">
-                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>{{.T.Copy}}</span>
-                  </button>
-                </div>
-                <p id="pairing-url-unavailable" class="muted" {{if .Pairing.URL}}hidden{{end}}>{{.Pairing.URLUnavailable}}</p>
-              </div>
-
-              <div class="pairing-box">
-                <span id="pairing-pin-label" class="field-label">{{.T.PairingPINLabel}}</span>
-                <div class="pairing-value-row">
-                  <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.PIN}}</code>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{.T.PairingCopyPINAria}}">
-                    <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                    <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>{{.T.Copy}}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-              <!--
-                The QR code comes after the address and the code in reading order: for screen reader
-                users those stay the main way, the image only gets a short alt text. It is always
-                black on white (see qr_svg.go) and is hidden while there is no LAN IP to put in it.
-              -->
-              <div id="pairing-qr-box" class="pairing-qr-box" {{if not .Pairing.QRImageURL}}hidden{{end}}>
-                <img id="pairing-qr" class="pairing-qr" {{if .Pairing.QRImageURL}}src="{{.Pairing.QRImageURL}}"{{end}} alt="{{.T.PairingQRAlt}}" width="176" height="176">
-              </div>
-            </div>
-
-            <div class="pairing-meta">
-              <span>{{.T.PairingRemainingLabel}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
-              <span>{{.T.PairingAttemptsLabel}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
-            </div>
-
-            <!-- While the modal dialog is open the rest of the page is inert, so messages go here. -->
-            <div id="pairing-dialog-status" class="pairing-dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
-
-            <div class="pairing-dialog-actions">
-              <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button type="submit" id="pairing-cancel-btn" class="btn btn-danger" aria-keyshortcuts="Escape">
-                  <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                  </svg>
-                  <span>{{.T.PluginWiFiCancel}}</span>
-                </button>
-              </form>
-            </div>
-          </dialog>
-        </section>
-
         <section class="card card-security" aria-labelledby="security-heading">
           <div class="section-head">
             <span class="section-icon" aria-hidden="true">
@@ -404,6 +421,29 @@
           </div>
         </section>
       </div>
+
+      <!--
+        The help is rendered open, so without JavaScript or <dialog> support it is a plain section
+        of the page. Otherwise app.js closes it and opens it as a modal from the help button.
+        The close button comes before the text: it gets the focus, and the text starts at the top.
+      -->
+      <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-heading" aria-describedby="help-intro" open>
+        <div class="help-head">
+          <h2 id="help-heading">{{.T.HelpTitle}}</h2>
+          <button type="button" id="help-close-btn" class="btn btn-secondary btn-compact" aria-keyshortcuts="Escape" hidden>{{.T.HelpClose}}</button>
+        </div>
+        <div class="help-body">
+          <p id="help-intro">{{.T.HelpIntro}}</p>
+          {{range .Help}}
+          <h3>{{.Title}}</h3>
+          {{template "help-body" .}}
+          {{range .Parts}}
+          <h4>{{.Title}}</h4>
+          {{template "help-body" .}}
+          {{end}}
+          {{end}}
+        </div>
+      </dialog>
     </main>
   </div>
 

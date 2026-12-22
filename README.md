@@ -33,7 +33,33 @@ On Windows, FlyClip runs as a single portable executable in the system tray with
 
 ## Install
 
-### Scoop
+There are two ways to install FlyClip. **Scoop is optional:** you can simply download one `.exe` file and run it.
+
+- **[Download and run](#download-and-run)** needs no other tools. You download new versions yourself.
+- **[With Scoop](#with-scoop)**, a command-line package manager for Windows, you get a Start Menu shortcut and update with one command.
+
+Either way, Windows must let your phone connect: see [Windows Defender Firewall](#windows-defender-firewall).
+
+<a id="portable--direct-download"></a>
+
+### Download and run
+
+Download `FlyClip-v<version>-x64.exe` and `FlyClip-v<version>-x64.exe.sha256` from the [releases page](https://github.com/ruslan-rv-ua/FlyClip/releases). There is no installer and no archive to unpack — place the `.exe` (optionally renamed to `FlyClip.exe`) in any writable folder.
+
+On first launch, FlyClip creates `data\config.json` next to itself with a random 32-character hex token and opens its settings page in your default browser. On subsequent launches it starts quietly in the system tray (unless **Open settings Web UI when FlyClip starts** is enabled). To move FlyClip to another folder or PC, copy `FlyClip.exe` together with `data\`.
+
+FlyClip is **not code-signed**, so Windows SmartScreen may show *"Windows protected your PC"* on first run (**More info** → **Run anyway**). Verify the binary against the published `.sha256` fingerprint before running it:
+
+```powershell
+$exe = Get-Item .\FlyClip-v*-x64.exe
+$want = ((Get-Content "$exe.sha256") -split ' ')[0]
+$got = (Get-FileHash $exe -Algorithm SHA256).Hash
+if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' } else { 'DOES NOT MATCH - do not run it' }
+```
+
+**To update:** exit FlyClip from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
+
+### With Scoop
 
 ```powershell
 scoop bucket add ruslan-rv-ua https://github.com/ruslan-rv-ua/scoop-bucket
@@ -54,21 +80,6 @@ scoop update flyclip
 ```
 
 Start FlyClip again from the Start Menu.
-
-### Portable / Direct download
-
-Download `FlyClip-v<version>-x64.exe` and `FlyClip-v<version>-x64.exe.sha256` from the [releases page](https://github.com/ruslan-rv-ua/FlyClip/releases). There is no installer and no archive to unpack — place the `.exe` (optionally renamed to `FlyClip.exe`) in any writable folder.
-
-On first launch, FlyClip creates `data\config.json` next to itself with a random 32-character hex token and opens its settings page in your default browser. On subsequent launches it starts quietly in the system tray (unless **Open settings Web UI when FlyClip starts** is enabled). To move FlyClip to another folder or PC, copy `FlyClip.exe` together with `data\`.
-
-FlyClip is **not code-signed**, so Windows SmartScreen may show *"Windows protected your PC"* on first run (**More info** → **Run anyway**). Verify the binary against the published `.sha256` fingerprint before running it:
-
-```powershell
-$exe = Get-Item .\FlyClip-v*-x64.exe
-$want = ((Get-Content "$exe.sha256") -split ' ')[0]
-$got = (Get-FileHash $exe -Algorithm SHA256).Hash
-if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' } else { 'DOES NOT MATCH - do not run it' }
-```
 
 ## Windows Defender Firewall
 
@@ -112,7 +123,7 @@ Download the clean `flyclip.lua` asset from [GitHub Releases](https://github.com
 You do **not** need to delete FlyClip in SandFly before updating: importing a new `flyclip.lua` (same `id = 'flyclip'`) updates the script code in place while preserving your assigned gestures, permissions, and saved settings.
 
 - If an earlier `flyclip.lua` is still in your phone's `Downloads` folder, Android browsers save the new file as `flyclip (1).lua` — pick that newest file when importing (or delete the old file from `Downloads` first).
-- If you previously edited IP, port, or token manually inside SandFly's script settings, those saved overrides take precedence over manifest defaults until you update or reset them in **Scripts → FlyClip → Settings**.
+- If you previously edited IP, port, or token manually inside SandFly's script settings, those saved values take precedence over the ones in the file. After the address, port, or token changes, enter the new values in **Scripts → FlyClip → Settings**. Or remove FlyClip in SandFly, import the file again, and assign your gestures again.
 
 ## Security
 

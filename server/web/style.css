@@ -10,11 +10,16 @@
   --border-strong: #b8c5d9;
   --accent: #2563eb;
   --accent-2: #1d4ed8;
-  --accent-hover: #1e40af;
   --accent-soft: rgba(37, 99, 235, 0.1);
   --accent-text: #ffffff;
+  /* Blue buttons have their own colours: white text needs a darker blue than --accent in the dark theme. */
+  --btn-primary-top: #2563eb;
+  --btn-primary-bottom: #1d4ed8;
+  --btn-primary-hover: #1e40af;
   --secondary-bg: #f1f5f9;
   --secondary-hover: #e2e8f0;
+  --secondary-border: #718096;
+  --secondary-border-hover: #475569;
   --focus: #2563eb;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 22px rgba(15, 23, 42, 0.06);
   --shadow-btn: 0 2px 8px rgba(37, 99, 235, 0.25);
@@ -43,11 +48,13 @@
     --border-strong: #374764;
     --accent: #3b82f6;
     --accent-2: #2563eb;
-    --accent-hover: #60a5fa;
     --accent-soft: rgba(59, 130, 246, 0.16);
     --accent-text: #ffffff;
+    --btn-primary-hover: #2f6bed;
     --secondary-bg: #1e283b;
     --secondary-hover: #28354d;
+    --secondary-border: #6b7b94;
+    --secondary-border-hover: #94a3b8;
     --focus: #93c5fd;
     --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px rgba(0, 0, 0, 0.32);
     --shadow-btn: 0 2px 12px rgba(59, 130, 246, 0.32);
@@ -138,6 +145,7 @@ h1 {
 
 .meta-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -200,32 +208,12 @@ h1 {
   color: var(--err-text);
 }
 
-/* Two-column dashboard grid (preserves identical visual and DOM reading order) */
+/* One column at every width. The markup alone sets the section order, so the reading order and the
+   visible order stay the same: do not place the cards with grid-row, grid-column or order. */
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(17.5rem, 21.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  align-items: start;
-}
-
-.card-conn {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.card-settings {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.card-plugin {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-
-.card-security {
-  grid-column: 1 / -1;
-  grid-row: 3;
 }
 
 /* Cards */
@@ -264,12 +252,17 @@ h2 {
   letter-spacing: -0.01em;
 }
 
-/* Primary IP showcase */
+/* PC address at the top of the server settings */
+.lan-address {
+  margin-bottom: 0.95rem;
+  padding-bottom: 0.95rem;
+  border-bottom: 1px solid var(--border);
+}
+
 .ip-hero {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.6rem;
   padding: 0.6rem 0.8rem;
   background: var(--surface-subtle);
@@ -487,25 +480,26 @@ select {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, var(--accent), var(--accent-2));
+  /* The solid colour under the gradient keeps the hover transition from starting at transparent. */
+  background: var(--btn-primary-hover) linear-gradient(180deg, var(--btn-primary-top), var(--btn-primary-bottom));
   color: var(--accent-text);
   box-shadow: var(--shadow-btn);
   padding-inline: 1.2rem;
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: var(--btn-primary-hover);
 }
 
 .btn-secondary {
   background: var(--secondary-bg);
   color: var(--text);
-  border-color: var(--border);
+  border-color: var(--secondary-border);
 }
 
 .btn-secondary:hover {
   background: var(--secondary-hover);
-  border-color: var(--border-strong);
+  border-color: var(--secondary-border-hover);
 }
 
 .btn-danger {
@@ -516,6 +510,11 @@ select {
 
 .btn-danger:hover {
   filter: brightness(0.96);
+}
+
+/* .btn sets display, which would override the hidden attribute. */
+.btn[hidden] {
+  display: none;
 }
 
 a.btn {
@@ -531,6 +530,10 @@ a.btn {
 
 .plugin-ip-field {
   max-width: 24rem;
+}
+
+.plugin-no-ip-warning {
+  margin: 0 0 0.85rem;
 }
 
 .plugin-actions {
@@ -692,6 +695,104 @@ a.btn {
 .pairing-meta strong {
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Help: a card in place without JavaScript or <dialog> support; app.js adds .is-modal and shows it
+   over the page. The text scrolls inside the window under the title and the close button. */
+.help-dialog {
+  display: block;
+  position: static;
+  width: auto;
+  max-width: none;
+  margin: 1rem 0 0;
+  padding: 0 1.2rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+
+.help-dialog.is-modal {
+  position: fixed;
+  width: min(46rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-color: var(--accent);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.3);
+}
+
+.help-dialog.is-modal[open] {
+  animation: fadeSlideIn 0.18s ease-out;
+}
+
+.help-dialog.is-modal:not([open]) {
+  display: none;
+}
+
+.help-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  .help-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.62);
+  }
+}
+
+.help-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 -1.2rem;
+  padding: 0.8rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.help-dialog:not(.is-modal) .help-head {
+  position: static;
+}
+
+.help-body {
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.help-body h3 {
+  margin: 1.4rem 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.help-body h4 {
+  margin: 1rem 0 0.3rem;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.help-body p {
+  margin: 0.5rem 0;
+}
+
+.help-body ol,
+.help-body ul {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+
+.help-body li + li {
+  margin-top: 0.35rem;
+}
+
+.help-command {
+  display: block;
+  padding: 0.5rem 0.65rem;
 }
 
 .btn.is-copied {
@@ -897,21 +998,7 @@ details[open] > summary .chevron {
   }
 }
 
-/* Collapse smoothly to 1 column on narrower viewports / high zoom */
 @media (max-width: 820px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto;
-  }
-
-  .card-conn,
-  .card-settings,
-  .card-plugin,
-  .card-security {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
   .pairing-grid {
     grid-template-columns: 1fr;
   }

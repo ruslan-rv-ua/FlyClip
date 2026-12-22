@@ -285,7 +285,9 @@ local function create_harness(opts)
     overlay_added = 0,
     overlay_updated = 0,
     overlay_removed = 0,
+    overlay_params = nil,
     active_overlay = nil,
+    unexpected_imports = {},
     input_focused_calls = 0,
     perform_calls = {},
     sleeps_at_clipboard_set = nil,
@@ -294,6 +296,9 @@ local function create_harness(opts)
   local main_queue = {}
 
   local function pump_main_looper()
+    if state.clock_ms < (opts.main_looper_busy_until or 0) then
+      return
+    end
     while #main_queue > 0 do
       local task = table.remove(main_queue, 1)
       if type(task) == 'function' then
@@ -304,15 +309,12 @@ local function create_harness(opts)
     end
     local ov = state.active_overlay
     if ov and not opts.overlay_never_focuses then
-      local has_alt_im = (ov._params.flags & 0x00020000) ~= 0
-      if not (opts.require_no_alt_im_focus and has_alt_im) then
-        ov._ticks = (ov._ticks or 0) + 1
-        if ov._ticks >= (opts.overlay_focus_ticks or 1) then
-          ov._focused = true
-        end
-      end
+      ov._ticks = ov._ticks + 1
+      ov._focused = ov._ticks >= (opts.overlay_focus_ticks or 1)
+        and ov._ticks < (opts.overlay_unfocus_ticks or math.huge)
     end
   end
+  state.pump_main_looper = pump_main_looper
 
   local sf = {
     language = function() return opts.language end,
@@ -357,6 +359,9 @@ local function create_harness(opts)
         end
         if opts.background_clipboard_blocked then
           if state.active_overlay and state.active_overlay._focused then
+            if opts.focused_clipboard_get_error then
+              error(opts.focused_clipboard_get_error)
+            end
             return state.clipboard
           end
           return nil
@@ -557,12 +562,11 @@ local function create_harness(opts)
       FLAG_NOT_TOUCH_MODAL = 0x00000020,
       FLAG_ALT_FOCUSABLE_IM = 0x00020000,
       SOFT_INPUT_STATE_UNCHANGED = 1,
-      SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3,
     }
     local WindowManagerObj = {
       addView = function(_, view, params)
         if opts.overlay_add_error then
-          error(opts.overlay_add_error)
+          error(opts.overlay_add_error, 0)
         end
         assert_eq(params.type, 2032, 'overlay must use TYPE_ACCESSIBILITY_OVERLAY')
         assert_eq(params.flags & 0x00000008, 0, 'overlay must not set FLAG_NOT_FOCUSABLE')
@@ -578,12 +582,10 @@ local function create_harness(opts)
         view._focused = false
         view._ticks = 0
         state.overlay_added = state.overlay_added + 1
+        state.overlay_params = view._params
         state.active_overlay = view
       end,
-      updateViewLayout = function(_, view, params)
-        assert_eq(state.active_overlay, view, 'updateViewLayout on active overlay')
-        view._params.flags = params.flags
-        view._params.softInputMode = params.softInputMode
+      updateViewLayout = function()
         state.overlay_updated = state.overlay_updated + 1
       end,
       removeView = function(_, view)
@@ -610,30 +612,6 @@ local function create_harness(opts)
         return ServiceObj
       end,
     }
-    local StandardCharsetsClass = {
-      UTF_8 = 'UTF-8',
-    }
-    local ClipboardHistoryClass = {
-      entries = function(_, svc)
-        assert_eq(svc, ServiceObj, 'ClipboardHistory.entries context')
-        local top = opts.history_top
-        if not top or top == '' then
-          return { size = function() return 0 end }
-        end
-        return {
-          size = function() return 1 end,
-          get = function(_, idx)
-            assert_eq(idx, 0, 'ClipboardHistory top index')
-            return {
-              getBytes = function(_, cs)
-                assert_eq(cs, 'UTF-8', 'UTF-8 charset expected')
-                return { _bytes = top }
-              end,
-            }
-          end,
-        }
-      end,
-    }
 
     java_mod = {
       import = function(name)
@@ -646,15 +624,15 @@ local function create_harness(opts)
         if name == 'android.view.View' then return ViewClass end
         if name == 'android.graphics.PixelFormat' then return PixelFormatClass end
         if name == 'android.view.WindowManager$LayoutParams' then return LayoutParamsClass end
-        if name == 'java.nio.charset.StandardCharsets' then return StandardCharsetsClass end
         if name == 'io.github.aaron_gh.sandfly.screenreader.SandFlyService' then return SandFlyServiceClass end
-        if name == 'io.github.aaron_gh.sandfly.utils.ClipboardHistory' then return ClipboardHistoryClass end
         if name == 'io.github.aaron_gh.sandfly.screenreader.network.NetworkForeground' then
           if opts.no_network_foreground then
             error('ClassNotFoundException: NetworkForeground')
           end
           return NetworkForegroundClass
         end
+        -- Recorded as well, since the plugin may catch the error.
+        state.unexpected_imports[#state.unexpected_imports + 1] = tostring(name)
         error('unexpected java.import: ' .. tostring(name))
       end,
       new = function(cls, a, b)
@@ -931,62 +909,98 @@ end
 ---------------------------------------------------------------------------------------------------
 -- 10. Android 10+ background clipboard block (sf.clipboard.get() is nil until SandFly overlay focuses)
 
+-- However the read ends, the overlay is never changed once shown and is gone afterwards, and no
+-- other Java class, such as SandFly's ClipboardHistory, is asked for the text.
+local function assert_overlay_clean(st, label)
+  assert_eq(st.overlay_updated, 0, 'overlay must not change once shown: ' .. label)
+  assert_eq(st.overlay_removed, st.overlay_added, 'overlay removed as often as added: ' .. label)
+  assert_true(st.active_overlay == nil, 'no overlay left behind: ' .. label)
+  assert_eq(table.concat(st.unexpected_imports, ', '), '', 'unexpected Java classes: ' .. label)
+end
+
+local function assert_nothing_sent(st, want, label)
+  assert_eq(st.messages[1], want, 'spoken message: ' .. label)
+  assert_eq(#st.messages, 1, 'speaks once: ' .. label)
+  assert_eq(st.opened_sockets, 0, 'nothing may be sent to the PC: ' .. label)
+  assert_overlay_clean(st, label)
+end
+
+-- Runs send_to_pc on Android 10+ in Ukrainian and in English; want = { uk = ..., en = ... }.
+local function each_blocked_send(name, opts, want, check)
+  for _, lang in ipairs({ 'uk', 'en' }) do
+    local o = { locale = lang, background_clipboard_blocked = true }
+    for k, v in pairs(opts) do o[k] = v end
+    local st = create_harness(o)
+    st.commands.send_to_pc()
+    check(st, want[lang], name .. ' ' .. lang)
+  end
+end
+
+local EMPTY = { uk = 'Буфер обміну порожній', en = 'Clipboard is empty' }
+local READ_ERROR = { uk = 'Не вдалося прочитати буфер обміну', en = 'Could not read clipboard' }
+local JAVA_REQUIRED = { uk = 'Плагіну FlyClip потрібен дозвіл java', en = 'FlyClip requires the java permission' }
+-- The overlay is looked at every 25 ms for 450 ms, so this is the last look that waits for focus.
+local LAST_FOCUS_TICK = 450 // 25
+
 do
   local clip_text = 'Скопійовано у браузері Android 🚀🇺🇦'
+  local function check_sent(st, want, label)
+    assert_eq(st.messages[1], want, 'spoken message: ' .. label)
+    assert_eq(st.overlay_added, 1, 'temporary focus overlay added once: ' .. label)
+    assert_overlay_clean(st, label)
+    -- FLAG_NOT_TOUCHABLE | FLAG_NOT_TOUCH_MODAL | FLAG_ALT_FOCUSABLE_IM and SOFT_INPUT_STATE_UNCHANGED:
+    -- the overlay takes window focus and leaves an open on-screen keyboard alone.
+    assert_eq(st.overlay_params.flags, 0x00020030, 'overlay flags: ' .. label)
+    assert_eq(st.overlay_params.softInputMode, 1, 'overlay softInputMode: ' .. label)
+    local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
+    assert_eq(decoded.text, clip_text, 'live clipboard sent: ' .. label)
+  end
+  local sent = { uk = 'Надіслано на ПК', en = 'Sent to PC' }
+  each_blocked_send('focus', { clipboard = clip_text, overlay_focus_ticks = 2 }, sent, check_sent)
+  each_blocked_send('late focus', { clipboard = clip_text, overlay_focus_ticks = LAST_FOCUS_TICK }, sent, check_sent)
+end
+
+do
+  -- Focus and no text: the clipboard really is empty.
+  each_blocked_send('empty text', { clipboard = '' }, EMPTY, assert_nothing_sent)
+  each_blocked_send('no clip', {}, EMPTY, assert_nothing_sent)
+  each_blocked_send('empty, late focus', { clipboard = '', overlay_focus_ticks = LAST_FOCUS_TICK }, EMPTY, assert_nothing_sent)
+end
+
+do
+  -- The clipboard could not be read: nothing is sent, and it is not called empty.
+  local cases = {
+    { name = 'no focus', opts = { overlay_never_focuses = true } },
+    { name = 'focus after 450 ms', opts = { overlay_focus_ticks = LAST_FOCUS_TICK + 1 } },
+    { name = 'focus lost at once', opts = { clipboard = '', overlay_unfocus_ticks = 2 } },
+    { name = 'overlay refused', opts = { overlay_add_error = 'android.view.WindowManager$BadTokenException' } },
+    { name = 'no SandFly service', opts = { no_sandfly_service = true } },
+    { name = 'read error with focus', opts = { focused_clipboard_get_error = 'java.lang.IllegalStateException: gone' } },
+    { name = 'direct read error', opts = { clipboard_get_error = 'java.lang.IllegalStateException: gone' } },
+  }
+  for _, c in ipairs(cases) do
+    c.opts.clipboard = c.opts.clipboard or 'copied in another app'
+    each_blocked_send(c.name, c.opts, READ_ERROR, assert_nothing_sent)
+  end
+
+  -- SandFly's main thread is busy for longer than the plugin waits: the overlay must not show up later.
   local st = create_harness({
-    locale = 'uk-UA',
-    clipboard = clip_text,
+    locale = 'uk',
+    clipboard = 'copied in another app',
     background_clipboard_blocked = true,
-    overlay_focus_ticks = 2,
+    main_looper_busy_until = 60000,
   })
   st.commands.send_to_pc()
-  assert_eq(st.messages[1], 'Надіслано на ПК', 'Android 10+ overlay-focus send_to_pc UK')
-  assert_eq(st.overlay_added, 1, 'temporary focus overlay added once')
-  assert_eq(st.overlay_removed, 1, 'temporary focus overlay removed cleanly')
-  assert_true(st.active_overlay == nil, 'no active overlay leaked')
-  local decoded = json.decode(st.sent_frames[1]:sub(1, -2))
-  assert_eq(decoded.text, clip_text, 'live clipboard sent after overlay focus')
+  assert_nothing_sent(st, READ_ERROR.uk, 'main thread busy')
+  st.clock_ms = 60000
+  st.pump_main_looper()
+  assert_eq(st.overlay_added, 0, 'overlay must not be added after the command has ended')
+end
 
-  -- OEM requiring FLAG_ALT_FOCUSABLE_IM to be dropped before granting focus
-  local st_oem = create_harness({
-    locale = 'uk-UA',
-    clipboard = 'HyperOS фокус буфера 🔥',
-    background_clipboard_blocked = true,
-    require_no_alt_im_focus = true,
-  })
-  st_oem.commands.send_to_pc()
-  assert_eq(st_oem.messages[1], 'Надіслано на ПК', 'OEM non-alt-IM fallback send_to_pc')
-  assert_eq(st_oem.overlay_added, 1, 'OEM overlay added')
-  assert_true(st_oem.overlay_updated >= 1, 'OEM overlay updated to drop FLAG_ALT_FOCUSABLE_IM')
-  assert_eq(st_oem.overlay_removed, 1, 'OEM overlay removed')
-
-  -- Genuinely empty clipboard on Android 10+ must NOT fall back to stale ClipboardHistory once focused
-  local st_empty = create_harness({
-    locale = 'uk-UA',
-    clipboard = '',
-    history_top = 'вчорашній старий текст з історії',
-    background_clipboard_blocked = true,
-  })
-  st_empty.commands.send_to_pc()
-  assert_eq(st_empty.messages[1], 'Буфер обміну порожній', 'genuinely empty clipboard on Android 10+')
-  assert_eq(st_empty.overlay_added, 1, 'empty check added overlay')
-  assert_eq(st_empty.overlay_removed, 1, 'empty check removed overlay')
-  assert_eq(st_empty.opened_sockets, 0, 'stale ClipboardHistory must not be sent when live focus confirmed empty')
-
-  -- Fallback to SandFly ClipboardHistory (UTF-8 via ASCII Base64) if overlay focus cannot be acquired
-  local hist_text = 'Текст із Shizuku / ClipboardHistory 🇺🇦✨'
-  local st_hist = create_harness({
-    locale = 'uk-UA',
-    clipboard = hist_text,
-    history_top = hist_text,
-    background_clipboard_blocked = true,
-    overlay_never_focuses = true,
-  })
-  st_hist.commands.send_to_pc()
-  assert_eq(st_hist.messages[1], 'Надіслано на ПК', 'ClipboardHistory fallback when overlay cannot focus')
-  assert_eq(st_hist.overlay_removed, 1, 'unfocused overlay still removed on timeout')
-  local decoded_hist = json.decode(st_hist.sent_frames[1]:sub(1, -2))
-  assert_eq(decoded_hist.text, hist_text, 'ClipboardHistory UTF-8 preserved via Base64')
+do
+  -- Without the java permission there is no overlay, so an unread clipboard is not called empty either.
+  each_blocked_send('no java', { no_java = true, clipboard = 'copied in another app' }, JAVA_REQUIRED, assert_nothing_sent)
+  each_blocked_send('no java, empty', { no_java = true, clipboard = '' }, JAVA_REQUIRED, assert_nothing_sent)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1021,7 +1035,7 @@ do
 
   local send_joined = table.concat(st_send.info_logs, '\n') .. '\n' .. table.concat(st_send.logs, '\n')
   assert_true(send_joined:find('send_to_pc: started target=192.168.1.77:8765', 1, true) ~= nil, 'logs target address')
-  assert_true(send_joined:find('overlay focus read ok bytes=' .. tostring(#secret_android_clip), 1, true) ~= nil, 'logs read byte size')
+  assert_true(send_joined:find('overlay read ok bytes=' .. tostring(#secret_android_clip), 1, true) ~= nil, 'logs read byte size')
   assert_true(send_joined:find('completed ok sent_bytes=' .. tostring(#secret_android_clip), 1, true) ~= nil, 'logs sent byte size')
   assert_true(send_joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in plugin logs')
   assert_true(send_joined:find(secret_android_clip, 1, true) == nil, 'PRIVACY: sent clipboard text must never appear in plugin logs')
@@ -1040,6 +1054,93 @@ do
   assert_true(get_joined:find('completed ok received_bytes=' .. tostring(#secret_pc_clip), 1, true) ~= nil, 'logs received byte size')
   assert_true(get_joined:find(secret_token, 1, true) == nil, 'PRIVACY: token must never appear in get_from_pc logs')
   assert_true(get_joined:find(secret_pc_clip, 1, true) == nil, 'PRIVACY: received clipboard text must never appear in get_from_pc logs')
+end
+
+do
+  -- The steps of reading the clipboard, in order: was the overlay shown, when did focus and the text
+  -- come, how did it end. A failed read is a warning, so it is logged without VERBOSE_LOG too.
+  local secret = 'SECRET-OVERLAY-TEXT-7788'
+  local cases = {
+    {
+      name = 'text',
+      opts = { overlay_focus_ticks = 3 },
+      info = {
+        'clipboard: direct read empty, trying overlay focus',
+        'clipboard: overlay shown ms=25',
+        'clipboard: overlay got focus ms=75',
+        'clipboard: overlay read ok bytes=' .. #secret .. ' ms=75',
+        'clipboard: overlay removed ms=90',
+      },
+      warn = {},
+    },
+    {
+      name = 'empty',
+      opts = { clipboard = '' },
+      info = {
+        'clipboard: direct read empty, trying overlay focus',
+        'clipboard: overlay shown ms=25',
+        'clipboard: overlay got focus ms=25',
+        'clipboard: overlay had focus, clipboard is empty ms=50',
+        'clipboard: overlay removed ms=65',
+      },
+      warn = {},
+    },
+    {
+      name = 'no focus',
+      opts = { overlay_never_focuses = true },
+      info = {
+        'clipboard: direct read empty, trying overlay focus',
+        'clipboard: overlay shown ms=25',
+        'clipboard: overlay removed ms=465',
+      },
+      warn = { 'Clipboard read failed: overlay has no focus ms=450' },
+    },
+    {
+      name = 'focus lost',
+      opts = { clipboard = '', overlay_unfocus_ticks = 2 },
+      info = {
+        'clipboard: direct read empty, trying overlay focus',
+        'clipboard: overlay shown ms=25',
+        'clipboard: overlay got focus ms=25',
+        'clipboard: overlay lost focus ms=50',
+        'clipboard: overlay removed ms=465',
+      },
+      warn = { 'Clipboard read failed: overlay has no focus ms=450' },
+    },
+    {
+      name = 'not shown',
+      opts = { overlay_add_error = 'BadTokenException' },
+      info = { 'clipboard: direct read empty, trying overlay focus' },
+      warn = {
+        'Clipboard overlay addView failed: BadTokenException',
+        'Clipboard read failed: overlay not shown ms=25',
+      },
+    },
+  }
+
+  local function clipboard_lines(lines)
+    local out = {}
+    for _, line in ipairs(lines) do
+      if line:lower():find('^clipboard') then
+        out[#out + 1] = line
+      end
+    end
+    return table.concat(out, '\n')
+  end
+
+  for _, c in ipairs(cases) do
+    for _, verbose in ipairs({ true, false }) do
+      local o = { verbose_log = verbose, clipboard = secret, background_clipboard_blocked = true }
+      for k, v in pairs(c.opts) do o[k] = v end
+      local st = create_harness(o)
+      st.commands.send_to_pc()
+      local label = c.name .. ' verbose=' .. tostring(verbose)
+      assert_eq(clipboard_lines(st.info_logs), verbose and table.concat(c.info, '\n') or '', 'clipboard steps: ' .. label)
+      assert_eq(clipboard_lines(st.logs), table.concat(c.warn, '\n'), 'clipboard warnings: ' .. label)
+      local all = table.concat(st.info_logs, '\n') .. '\n' .. table.concat(st.logs, '\n')
+      assert_true(all:find(secret, 1, true) == nil, 'PRIVACY: clipboard text must never appear in logs: ' .. label)
+    end
+  end
 end
 
 ---------------------------------------------------------------------------------------------------

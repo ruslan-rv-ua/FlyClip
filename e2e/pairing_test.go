@@ -377,6 +377,16 @@ func runPluginBridgeTests(t *testing.T, in *instance, plugin []byte, lanIP strin
 		assertSameText(t, "Android clipboard untouched", androidClip2, "keep-android-text")
 	})
 
+	// Without window focus Android keeps the clipboard from the plugin: nothing may reach the PC.
+	t.Run("unread_clipboard_not_sent_via_downloaded_lua", func(t *testing.T) {
+		mustWriteClipboard(t, "keep-pc-text")
+		spoken, _ := runBridgeCmd(t, "SENDNOFOCUS", "android-text-without-focus", false)
+		if spoken != "Не вдалося прочитати буфер обміну" {
+			t.Fatalf("unread Android clipboard message: got %q", spoken)
+		}
+		assertSameText(t, "Windows clipboard untouched", mustReadClipboard(t), "keep-pc-text")
+	})
+
 	if _, err := io.WriteString(stdin, "QUIT\n"); err != nil {
 		t.Fatalf("send QUIT to bridge: %v", err)
 	}
