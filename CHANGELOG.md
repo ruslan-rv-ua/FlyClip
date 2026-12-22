@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 **Update the plugin on your phone together with FlyClip.** The exchange is now encrypted, so this version does not work with the plugin from FlyClip 0.1: the phone says "Invalid response from PC". After you update FlyClip on Windows:
 
 1. In FlyClip settings, press **Regenerate token**, then **Save settings**. This is needed once: version 0.1 sent the token over the network without encryption.
@@ -55,6 +57,7 @@ The **Send to PC** fixes are in the phone plugin: after updating FlyClip on Wind
 
 - Initial release.
 
-[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ruslan-rv-ua/FlyClip/releases/tag/v0.1.0
