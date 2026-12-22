@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T17:44:13Z'
-updated_date: '2026-12-22T11:48:42Z'
+updated_date: '2026-12-22T11:50:37Z'
 field_updated_at:
   status: '2026-12-22T11:42:36.596Z'
   assignee: '2026-12-22T11:42:36.596Z'
   labels: '2026-12-21T17:56:47.707Z'
-  content: '2026-12-22T11:48:42.839Z'
+  content: '2026-12-22T11:50:37.001Z'
 labels:
   - web-ui
   - docs
@@ -34,6 +34,8 @@ modified_files:
   - server/locales/uk.json
   - server/locales/en.json
   - CHANGELOG.md
+  - README.md
+  - README.uk.md
 priority: medium
 type: feature
 ordinal: 9500
@@ -101,4 +103,6 @@ Names of SandFly screens and buttons were checked against SandFly's own English 
 
 Checked in a browser on the running page with test data, with the keyboard: open with Enter and Space, focus on Close, Escape and Close, focus back on Help, scrolling, light and dark theme, 340 px wide, Ukrainian and English, without JavaScript, without showModal(), help opened while a transfer starts, page loaded during a transfer, the log page.
 go vet ./... and go test ./... pass. The e2e tests were not run: they need the user's FlyClip closed. The NVDA check is left to the user.
+
+Later, with the user's consent: README.md and README.uk.md no longer mention a reset. They now say to enter the new values, or to remove FlyClip in SandFly and import the file again.
 <!-- SECTION:NOTES:END -->
