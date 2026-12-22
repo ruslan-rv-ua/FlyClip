@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
 ### Added
 
 - A **Help** button at the top of the settings page. It opens step-by-step instructions, from getting the plugin onto the phone to checking the clipboard, and answers for when something does not work.
@@ -32,5 +34,6 @@ The **Send to PC** fixes are in the phone plugin: after updating FlyClip on Wind
 
 - Initial release.
 
-[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ruslan-rv-ua/FlyClip/releases/tag/v0.1.0
