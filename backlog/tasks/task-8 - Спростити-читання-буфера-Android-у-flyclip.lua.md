@@ -4,13 +4,13 @@ title: Спростити читання буфера Android у flyclip.lua
 status: To Do
 assignee: []
 created_date: '2026-12-21T16:45:29Z'
-updated_date: '2026-12-21T19:39:50Z'
+updated_date: '2026-12-22T08:42:29Z'
 field_updated_at:
-  content: '2026-12-21T19:39:50.971Z'
+  content: '2026-12-22T08:42:29.019Z'
 labels:
   - sandfly
   - lua
-milestone: m-1
+milestone: m-2
 dependencies: []
 references:
   - https://github.com/aaron-gh/SandFly/issues/381
