@@ -78,13 +78,9 @@ func (tab *browserTab) untick(name string) *browserTab {
 // save sends the form without JavaScript and shows the page that the browser is sent to.
 func (tab *browserTab) save() (status, failure string) {
 	tab.t.Helper()
-	rec := postWebUIForm(tab.ui, "/settings", tab.form)
-	location, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil || rec.Code != http.StatusSeeOther {
-		tab.t.Fatalf("POST /settings: %d, Location %q", rec.Code, rec.Header().Get("Location"))
-	}
-	tab.show(getWebUIPage(tab.t, tab.ui, "/"))
-	return location.Query().Get("status"), location.Query().Get("error")
+	_, page := submit(tab.t, tab.ui, "/settings", tab.form)
+	tab.show(page)
+	return shownMessage(page)
 }
 
 func (tab *browserTab) mustSave() {
@@ -95,14 +91,14 @@ func (tab *browserTab) mustSave() {
 }
 
 // saveWithScript sends the form as app.js does and leaves the tab as it was.
-func (tab *browserTab) saveWithScript() settingsAPIResponse {
+func (tab *browserTab) saveWithScript() actionAnswer {
 	tab.t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/settings", strings.NewReader(tab.form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()
 	tab.ui.Handler().ServeHTTP(rec, req)
-	var resp settingsAPIResponse
+	var resp actionAnswer
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		tab.t.Fatalf("decode %s: %v", rec.Body, err)
 	}
@@ -208,7 +204,7 @@ func TestSaveAnswersWithTheSettingsInUse(t *testing.T) {
 	if !resp.OK || resp.Settings == nil || *resp.Settings != want {
 		t.Fatalf("settings in the answer = %+v, want %+v", resp.Settings, want)
 	}
-	if resp.Reload {
+	if resp.Reload != "" {
 		t.Error("the page is loaded again although its language is right")
 	}
 }
@@ -218,7 +214,7 @@ func TestOldTabIsLoadedAgainInTheNewLanguage(t *testing.T) {
 	ui, _, _ := newAutostartTestWebUI(t, "en")
 	oldTab := openTab(t, ui)
 	openTab(t, ui).set("language", "uk").mustSave()
-	if resp := oldTab.set("open_ui_on_start", "1").saveWithScript(); !resp.OK || !resp.Reload {
+	if resp := oldTab.set("open_ui_on_start", "1").saveWithScript(); !resp.OK || resp.Reload == "" {
 		t.Fatalf("response %+v must ask for a reload", resp)
 	}
 }
@@ -229,8 +225,8 @@ func TestNewTokenFromTheButtonInAnOldTab(t *testing.T) {
 	oldTab := openTab(t, ui)
 	openTab(t, ui).set("lan_port", "9001").set("verbose_log", "1").set("token", "from-the-new-tab").mustSave()
 
-	rec := postWebUIForm(ui, "/token/preview", oldTab.set("open_ui_on_start", "1").untick("confirm_exit").form)
-	oldTab.show(rec.Body.String())
+	_, page := submit(t, ui, "/token/preview", oldTab.set("open_ui_on_start", "1").untick("confirm_exit").form)
+	oldTab.show(page)
 	want := maps.Clone(oldTab.form)
 	token := oldTab.form.Get("token")
 	if store.Token() != "from-the-new-tab" || len(token) != 32 {
@@ -258,7 +254,7 @@ func TestUnknownLanguageInConfigIsLeftAlone(t *testing.T) {
 		if got := tab.form.Get("language"); got != shown {
 			t.Errorf("language %q is shown as %q, want %q", saved, got, shown)
 		}
-		if resp := tab.set("open_ui_on_start", "1").saveWithScript(); !resp.OK || resp.Reload || resp.Settings.Language != shown {
+		if resp := tab.set("open_ui_on_start", "1").saveWithScript(); !resp.OK || resp.Reload != "" || resp.Settings.Language != shown {
 			t.Errorf("language %q: response %+v, settings %+v", saved, resp, resp.Settings)
 		}
 		if got := store.Get().Language; got != saved {

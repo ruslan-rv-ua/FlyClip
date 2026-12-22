@@ -62,6 +62,7 @@
         </a>
         <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
           <button type="submit" id="exit-btn" class="btn btn-secondary btn-compact">
             <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
@@ -103,36 +104,42 @@
 
           <p class="plugin-intro">{{.T.PluginIntro}}</p>
 
-          {{if gt (len .PluginIPOptions) 1}}
-          <div class="field plugin-ip-field">
-            <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
-            <select id="plugin-ip" name="plugin_ip" aria-describedby="plugin-ip-hint">
-              {{range .PluginIPOptions}}
-              <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
-              {{end}}
-            </select>
-            <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
-          </div>
-          {{end}}
+          <!--
+            The form key is the value of the transfer button, so it is only sent with that one: the
+            download is a GET request, and the key must not get into an address.
+          -->
+          <form id="plugin-form" method="get" action="/download/flyclip.lua" autocomplete="off">
+            {{if gt (len .PluginIPOptions) 1}}
+            <div class="field plugin-ip-field">
+              <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
+              <select id="plugin-ip" name="ip" aria-describedby="plugin-ip-hint">
+                {{range .PluginIPOptions}}
+                <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
+                {{end}}
+              </select>
+              <!-- Without JavaScript the other forms of the page learn about the choice only from this button. -->
+              <noscript><button type="submit" id="plugin-ip-btn" class="btn btn-secondary btn-compact" formaction="/#plugin-ip">{{.T.PluginIPChoose}}</button></noscript>
+              <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
+            </div>
+            {{else}}
+            <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
+            {{end}}
 
-          {{if not .SelectedPluginIP}}
-          <p id="plugin-no-ip-warning" class="warning plugin-no-ip-warning">{{.T.PluginNoIPWarning}}</p>
-          {{end}}
+            {{if not .SelectedPluginIP}}
+            <p id="plugin-no-ip-warning" class="warning plugin-no-ip-warning">{{.T.PluginNoIPWarning}}</p>
+            {{end}}
 
-          <div class="plugin-actions">
-            <a id="download-plugin-link" class="btn btn-primary" href="{{.DownloadPluginURL}}" download="flyclip.lua" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note">
-              <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              <span>{{.T.PluginDownloadPC}}</span>
-            </a>
+            <div class="plugin-actions">
+              <button type="submit" id="download-plugin-btn" class="btn btn-primary" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note">
+                <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>{{.T.PluginDownloadPC}}</span>
+              </button>
 
-            <form id="pairing-start-form" method="post" action="/pairing/start" {{if .Pairing.Active}}hidden{{end}}>
-              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-              <input type="hidden" id="pairing-start-ip" name="ip" value="{{.SelectedPluginIP}}">
-              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note">
+              <button type="submit" id="pairing-start-btn" class="btn btn-secondary" formmethod="post" formaction="/pairing/start" name="csrf_token" value="{{.CSRFToken}}" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note"{{if .Pairing.Active}} hidden{{end}}>
                 <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
                   <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
@@ -140,8 +147,8 @@
                 </svg>
                 <span>{{.T.PluginWiFiStart}}</span>
               </button>
-            </form>
-          </div>
+            </div>
+          </form>
 
           <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
 
@@ -217,6 +224,7 @@
             <div class="pairing-dialog-actions">
               <form id="pairing-cancel-form" method="post" action="/pairing/cancel">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
                 <button type="submit" id="pairing-cancel-btn" class="btn btn-danger" aria-keyshortcuts="Escape">
                   <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -297,6 +305,7 @@
           <!-- autocomplete="off": the browser must not put old values back when it loads the page again. -->
           <form id="settings-form" method="post" action="/settings" autocomplete="off">
             <input type="hidden" id="csrf-token" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
             <!-- The settings as this page got them. Only the fields that differ from these are saved (see editedField in webui.go). -->
             <input type="hidden" name="was_lan_port" value="{{.Saved.LANPort}}">
             <input type="hidden" name="was_language" value="{{.Saved.Language}}">
@@ -321,7 +330,7 @@
                     inputmode="numeric"
                     required
                     value="{{.Form.LANPort}}"
-                    aria-describedby="lan-port-error lan-port-hint">
+                    aria-describedby="lan-port-error lan-port-hint"{{if eq .ErrorField "lan_port"}} aria-invalid="true" autofocus{{end}}>
                   <button type="button" class="btn btn-secondary btn-compact" data-copy-from="lan-port" data-copy-kind="port" aria-label="{{.T.CopyPortAria}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -333,7 +342,7 @@
                     <span>{{.T.Copy}}</span>
                   </button>
                 </div>
-                <p id="lan-port-error" class="field-error" hidden></p>
+                <p id="lan-port-error" class="field-error"{{if eq .ErrorField "lan_port"}}>{{.FlashMessage}}{{else}} hidden>{{end}}</p>
                 <p id="lan-port-hint" class="hint">{{.T.LANPortHint}}</p>
               </div>
 
@@ -360,7 +369,7 @@
                   spellcheck="false"
                   required
                   value="{{.Form.Token}}"
-                  aria-describedby="token-error token-hint token-warning-region">
+                  aria-describedby="token-error token-hint token-warning-region"{{if eq .ErrorField "token"}} aria-invalid="true" autofocus{{end}}>
                 <button type="button" class="btn btn-secondary btn-compact" data-copy-from="token" data-copy-kind="token" aria-label="{{.T.CopyTokenAria}}">
                   <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -379,7 +388,7 @@
                   <span>{{.T.TokenRegenerate}}</span>
                 </button>
               </div>
-              <p id="token-error" class="field-error" hidden></p>
+              <p id="token-error" class="field-error"{{if eq .ErrorField "token"}}>{{.FlashMessage}}{{else}} hidden>{{end}}</p>
               <p id="token-hint" class="hint">{{.T.TokenHint}}</p>
               <div id="token-warning-region" class="warning-region" aria-live="polite" aria-atomic="true">
                 {{- if .ShortToken -}}
@@ -503,6 +512,7 @@
         <p id="exit-dialog-text">{{.T.ExitWarning}}</p>
         <form id="exit-confirm-form" method="post" action="/exit" class="exit-actions">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
           <input type="hidden" name="confirmed" value="1">
           <button type="button" id="exit-cancel-btn" class="btn btn-secondary" aria-keyshortcuts="Escape">{{.T.ExitCancel}}</button>
           <button type="submit" id="exit-confirm-btn" class="btn btn-danger">{{.T.ExitButton}}</button>

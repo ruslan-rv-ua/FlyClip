@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
@@ -125,12 +126,9 @@ func (p *portTest) save(port int) (status, failure string) {
 		"token":      {p.store.Token()},
 		"language":   {"en"},
 	})
-	location, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil {
-		p.t.Errorf("Location: %v", err)
-		return "", ""
-	}
-	return location.Query().Get("status"), location.Query().Get("error")
+	page := httptest.NewRecorder()
+	p.ui.Handler().ServeHTTP(page, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+rec.Header().Get("Location"), nil))
+	return shownMessage(page.Body.String())
 }
 
 // mustChange changes the port, which must not take longer than a second.

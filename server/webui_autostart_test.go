@@ -81,8 +81,9 @@ func TestWebUIAutostartMarkup(t *testing.T) {
 func TestWebUIAutostartWithoutJavaScript(t *testing.T) {
 	ui, store, fake := newAutostartTestWebUI(t, "en")
 	for _, on := range []bool{true, false} {
-		if rec := postWebUIForm(ui, "/settings", autostartForm(ui, on)); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/?status=") {
-			t.Fatalf("POST /settings: %d, Location %q", rec.Code, rec.Header().Get("Location"))
+		_, page := submit(t, ui, "/settings", autostartForm(ui, on))
+		if status, failure := shownMessage(page); status == "" || failure != "" {
+			t.Fatalf("POST /settings: status %q, error %q", status, failure)
 		}
 		if fake.on != on || store.Get().StartWithWindows != on {
 			t.Fatalf("saved %t: autostart = %t, config = %t", on, fake.on, store.Get().StartWithWindows)
@@ -93,8 +94,8 @@ func TestWebUIAutostartWithoutJavaScript(t *testing.T) {
 	}
 
 	// A new token without JavaScript re-renders the form: the unsaved choice stays, but is not applied.
-	rec := postWebUIForm(ui, "/token/preview", autostartForm(ui, true))
-	if !autostartChecked(t, rec.Body.String()) || fake.on {
+	_, page := submit(t, ui, "/token/preview", autostartForm(ui, true))
+	if !autostartChecked(t, page) || fake.on {
 		t.Fatalf("token preview: autostart = %t, the unsaved choice must only stay on the page", fake.on)
 	}
 }
@@ -134,10 +135,9 @@ func TestWebUIAutostartFailureIsReported(t *testing.T) {
 		ui, _, fake := newAutostartTestWebUI(t, "en")
 		fake.setErr = tc.err
 
-		rec := postWebUIForm(ui, "/settings", autostartForm(ui, true))
-		location, err := url.Parse(rec.Header().Get("Location"))
-		if err != nil || !strings.HasPrefix(location.Query().Get("error"), tc.want) {
-			t.Fatalf("without JavaScript: Location %q does not report the failure (err=%v)", rec.Header().Get("Location"), err)
+		_, page := submit(t, ui, "/settings", autostartForm(ui, true))
+		if _, failure := shownMessage(page); !strings.HasPrefix(failure, tc.want) {
+			t.Fatalf("without JavaScript: the error %q does not report the failure", failure)
 		}
 
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/settings", strings.NewReader(autostartForm(ui, true).Encode()))
@@ -145,11 +145,11 @@ func TestWebUIAutostartFailureIsReported(t *testing.T) {
 		req.Header.Set("Accept", "application/json")
 		jsonRec := httptest.NewRecorder()
 		ui.Handler().ServeHTTP(jsonRec, req)
-		var resp settingsAPIResponse
+		var resp actionAnswer
 		if err := json.Unmarshal(jsonRec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		if !resp.OK || !resp.AutostartFailed || resp.Settings.StartWithWindows || !strings.HasPrefix(resp.Message, tc.want) {
+		if !resp.OK || !resp.IsError || resp.Settings.StartWithWindows || !strings.HasPrefix(resp.Message, tc.want) {
 			t.Fatalf("with JavaScript: response %+v does not report the failure", resp)
 		}
 	}

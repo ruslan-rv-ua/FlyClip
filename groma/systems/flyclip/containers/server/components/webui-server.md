@@ -12,7 +12,7 @@ groma:
 description: Loopback-only accessible HTML settings panel and token endpoints
 ---
 
-Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings, serves static CSS/JS assets, turns the settings form into a change of only the edited settings and passes it to Settings, supports token generation via JSON and no-JS form fallback, shuts FlyClip down on POST /exit (asking first when confirm_exit is on), and exposes an ExtraRoutes extension seam.
+Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings and serves static CSS/JS assets. Holds the actions of the pages, which Web UI Actions runs: turns the settings form into a change of only the edited settings and passes it to Settings, makes new tokens, starts and cancels the Wi-Fi transfer, opens the log folder, and shuts FlyClip down on POST /exit (asking first when confirm_exit is on).
 
 ## Relationships
 
@@ -24,3 +24,4 @@ Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict securit
 | [server/webui.go](../../../../../../server/webui.go) | [server/config.go](../../../../../../server/config.go) | Reads configuration | Go (ConfigStore) |
 | [server/webui.go](../../../../../../server/webui.go) | [server/lan.go](../../../../../../server/lan.go) | Hands to Settings | Go (LANPortSwitcher) |
 | [server/webui.go](../../../../../../server/webui.go) | [server/tray_icon.go](../../../../../../server/tray_icon.go) | Hands to Settings | Go callback (OnLanguageChanged) |
+| [server/webui.go](../../../../../../server/webui.go) | [server/webui_actions.go](../../../../../../server/webui_actions.go) | Registers the actions and shows their messages | Go (actionHandler, pageMessages) |

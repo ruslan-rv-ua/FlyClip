@@ -13,3 +13,4 @@ Serves and progressively enhances the accessible HTML settings interface strictl
 - [Localhost Web UI Server](../systems/flyclip/containers/server/components/webui-server.md "webui-server")
 - [Web UI Browser Script](../systems/flyclip/containers/server/components/webui-client.md "webui-client")
 - [LAN Network Info](../systems/flyclip/containers/server/components/network-info.md "network-info")
+- [Web UI Actions](../systems/flyclip/containers/server/components/webui-actions.md "webui-actions")

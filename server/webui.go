@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -41,8 +41,7 @@ type WebUIConfig struct {
 	OpenFolder        func(dir string) error
 	OnLanguageChanged func()
 	Autostart         AutostartSwitch
-	OnExit            func()                   // Shuts FlyClip down, like Exit in the tray menu.
-	ExtraRoutes       func(mux *http.ServeMux) // Extension seam for extra local routes.
+	OnExit            func() // Shuts FlyClip down, like Exit in the tray menu.
 }
 
 // WebUIServer serves the semantic HTML settings panel strictly on 127.0.0.1:<uiPort>.
@@ -58,6 +57,8 @@ type WebUIServer struct {
 	openFolder    func(dir string) error
 	onExit        func()
 	csrfToken     string
+	actions       map[string]action // by the path of their POST requests
+	messages      pageMessages
 	tmpl          *template.Template
 	logTmpl       *template.Template
 	exitTmpl      *template.Template
@@ -128,6 +129,7 @@ type webUITextView struct {
 	PluginIntro           string
 	PluginIPLabel         string
 	PluginIPHint          string
+	PluginIPChoose        string
 	PluginNoIPWarning     string
 	PluginDownloadPC      string
 	PluginWiFiStart       string
@@ -286,7 +288,6 @@ type webUIPageData struct {
 	OtherIPs           []otherIPView
 	PluginIPOptions    []pluginIPOption
 	SelectedPluginIP   string
-	DownloadPluginURL  string
 	SavedLANPort       int
 	SavedConfirmExit   bool
 	Pairing            pairingView
@@ -296,6 +297,7 @@ type webUIPageData struct {
 	Languages          []LocaleInfo
 	FlashMessage       string
 	FlashIsError       bool
+	ErrorField         string // the form field that the message is about
 	T                  webUITextView
 	Help               []helpBlock
 	ClientMessagesJSON template.JS
@@ -308,6 +310,8 @@ type webUIExitPageData struct {
 	Title      string
 	Text       string
 	CancelText string
+	CancelURL  string
+	SelectedIP string
 	ExitText   string
 	CSRFToken  string
 	StyleNonce string
@@ -316,7 +320,6 @@ type webUIExitPageData struct {
 
 type clientMessages struct {
 	TokenShortWarning string `json:"tokenShortWarning"`
-	TokenRegenerated  string `json:"tokenRegenerated"`
 	CopiedIP          string `json:"copiedIP"`
 	CopiedPort        string `json:"copiedPort"`
 	CopiedToken       string `json:"copiedToken"`
@@ -324,9 +327,6 @@ type clientMessages struct {
 	CopiedPIN         string `json:"copiedPIN"`
 	CopiedLog         string `json:"copiedLog"`
 	CopyFailed        string `json:"copyFailed"`
-	SaveFailed        string `json:"saveFailed"`
-	PairingStartFail  string `json:"pairingStartFailed"`
-	OpenFolderFailed  string `json:"openFolderFailed"`
 	RequestFailed     string `json:"requestFailed"`
 }
 
@@ -375,19 +375,8 @@ type logAPIResponse struct {
 	EmptyMessage   string   `json:"empty_message"`
 }
 
-type settingsAPIResponse struct {
-	OK              bool           `json:"ok"`
-	Message         string         `json:"message"`
-	Field           string         `json:"field,omitempty"` // the form field an error is about
-	Reload          bool           `json:"reload,omitempty"`
-	PairingClosed   bool           `json:"pairing_closed,omitempty"`
-	Settings        *webUIFormView `json:"settings,omitempty"` // all settings in use after the save
-	AutostartFailed bool           `json:"autostart_failed,omitempty"`
-}
-
-type pairingAPIResponse struct {
-	OK             bool            `json:"ok"`
-	Message        string          `json:"message,omitempty"`
+// pairingStatusView is the state of the Wi-Fi transfer for app.js.
+type pairingStatusView struct {
 	Status         PairingSnapshot `json:"status"`
 	URL            string          `json:"url,omitempty"`
 	URLUnavailable string          `json:"url_unavailable,omitempty"`
@@ -507,22 +496,21 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 	s.mux.Handle("GET /static/style.css", staticFS)
 	s.mux.Handle("GET /static/app.js", staticFS)
 	s.mux.HandleFunc("GET /download/flyclip.lua", s.handleDownloadPlugin)
-	s.mux.HandleFunc("POST /settings", s.handleSaveSettings)
-	s.mux.HandleFunc("POST /api/token/generate", s.handleGenerateTokenJSON)
-	s.mux.HandleFunc("POST /token/preview", s.handleGenerateTokenPreview)
 	s.mux.HandleFunc("GET /api/pairing/status", s.handlePairingStatusJSON)
 	s.mux.HandleFunc("GET /api/pairing/qr.svg", s.handlePairingQRSVG)
-	s.mux.HandleFunc("POST /api/pairing/start", s.handlePairingStartJSON)
-	s.mux.HandleFunc("POST /api/pairing/cancel", s.handlePairingCancelJSON)
-	s.mux.HandleFunc("POST /pairing/start", s.handlePairingStartForm)
-	s.mux.HandleFunc("POST /pairing/cancel", s.handlePairingCancelForm)
 	s.mux.HandleFunc("GET /log", s.handleLogPage)
 	s.mux.HandleFunc("GET /api/log", s.handleLogJSON)
-	s.mux.HandleFunc("POST /log/open-folder", s.handleOpenLogFolder)
-	s.mux.HandleFunc("POST /exit", s.handleExit)
 
-	if cfg.ExtraRoutes != nil {
-		cfg.ExtraRoutes(s.mux)
+	s.actions = map[string]action{
+		"/settings":        {page: "/", run: s.saveSettings},
+		"/token/preview":   {page: "/", run: s.previewToken},
+		"/pairing/start":   {page: "/", run: s.startPairing},
+		"/pairing/cancel":  {page: "/", run: s.cancelPairing},
+		"/exit":            {page: "/", run: s.exit},
+		"/log/open-folder": {page: "/log", run: s.openLogFolder},
+	}
+	for path, a := range s.actions {
+		s.mux.HandleFunc("POST "+path, s.actionHandler(path, a))
 	}
 
 	s.httpServer = &http.Server{
@@ -588,18 +576,7 @@ func (s *WebUIServer) CSRFToken() string {
 }
 
 func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	flashMsg := strings.TrimSpace(r.URL.Query().Get("status"))
-	flashErr := strings.TrimSpace(r.URL.Query().Get("error"))
-	selectedIP := strings.TrimSpace(r.URL.Query().Get("ip"))
-	isErr := false
-	if flashErr != "" {
-		flashMsg = flashErr
-		isErr = true
-	}
-
-	saved := s.formView(cfg)
-	s.renderIndex(w, http.StatusOK, cfg.Language, saved, saved, selectedIP, flashMsg, isErr)
+	s.renderIndex(w, r.URL.Query().Get("ip"), s.messages.take(r))
 }
 
 func (s *WebUIServer) handleDownloadPlugin(w http.ResponseWriter, r *http.Request) {
@@ -627,7 +604,7 @@ func (s *WebUIServer) handlePairingStatusJSON(w http.ResponseWriter, r *http.Req
 	cfg := s.store.Get()
 	snap := s.pairing.Status()
 	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
-	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, ""))
+	writeJSONResponse(w, http.StatusOK, actionAnswer{OK: true, pairingStatusView: s.pairingStatus(cfg, snap, selectedIP)})
 }
 
 // handlePairingQRSVG serves the QR code for the active Wi-Fi transfer: the phone page address on the
@@ -661,91 +638,31 @@ func pairingQRImageURL(selectedIP string, sessionID uint64) string {
 	return "/api/pairing/qr.svg?" + q.Encode()
 }
 
-func (s *WebUIServer) handlePairingStartJSON(w http.ResponseWriter, r *http.Request) {
+func (s *WebUIServer) startPairing(form url.Values) actionResult {
 	cfg := s.store.Get()
-	if !s.validCSRF(r) {
-		writeJSONResponse(w, http.StatusForbidden, map[string]any{
-			"ok":      false,
-			"message": s.localizer.T(cfg.Language, "ui.err_csrf"),
-		})
-		return
-	}
-	_ = r.ParseForm()
-	selectedIP := selectPluginIP(s.detectNetwork(), r.FormValue("ip"))
-
 	snap, err := s.pairing.Start()
 	if err != nil {
-		writeJSONResponse(w, http.StatusInternalServerError, map[string]any{
-			"ok":      false,
-			"message": s.localizer.T(cfg.Language, "ui.err_pairing_start"),
-		})
-		return
+		return failedAction(http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_pairing_start"), err)
 	}
-
-	msg := s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced)
-	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, msg))
+	return actionResult{answer: actionAnswer{
+		OK:                true,
+		Message:           s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced),
+		pairingStatusView: s.pairingStatus(cfg, snap, selectPluginIP(s.detectNetwork(), form.Get("ip"))),
+	}}
 }
 
-func (s *WebUIServer) handlePairingCancelJSON(w http.ResponseWriter, r *http.Request) {
+func (s *WebUIServer) cancelPairing(form url.Values) actionResult {
 	cfg := s.store.Get()
-	if !s.validCSRF(r) {
-		writeJSONResponse(w, http.StatusForbidden, map[string]any{
-			"ok":      false,
-			"message": s.localizer.T(cfg.Language, "ui.err_csrf"),
-		})
-		return
-	}
 	s.pairing.Cancel()
-	snap := s.pairing.Status()
-	selectedIP := selectPluginIP(s.detectNetwork(), r.URL.Query().Get("ip"))
-	msg := s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled")
-	writeJSONResponse(w, http.StatusOK, s.buildPairingAPIResponse(cfg, snap, selectedIP, msg))
+	return actionResult{answer: actionAnswer{
+		OK:                true,
+		Message:           s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled"),
+		pairingStatusView: s.pairingStatus(cfg, s.pairing.Status(), selectPluginIP(s.detectNetwork(), form.Get("ip"))),
+	}}
 }
 
-func (s *WebUIServer) handlePairingStartForm(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
-	}
-	if !s.validCSRF(r) {
-		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_csrf")), http.StatusSeeOther)
-		return
-	}
-	selectedIP := selectPluginIP(s.detectNetwork(), r.FormValue("ip"))
-	snap, err := s.pairing.Start()
-	if err != nil {
-		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_pairing_start")), http.StatusSeeOther)
-		return
-	}
-	msg := s.localizer.Tf(cfg.Language, "ui.msg_pairing_started", snap.PINSpaced)
-	q := url.Values{}
-	q.Set("status", msg)
-	if selectedIP != "" {
-		q.Set("ip", selectedIP)
-	}
-	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
-}
-
-func (s *WebUIServer) handlePairingCancelForm(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
-	}
-	if !s.validCSRF(r) {
-		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_csrf")), http.StatusSeeOther)
-		return
-	}
-	s.pairing.Cancel()
-	msg := s.localizer.T(cfg.Language, "ui.msg_pairing_cancelled")
-	http.Redirect(w, r, "/?status="+url.QueryEscape(msg), http.StatusSeeOther)
-}
-
-func (s *WebUIServer) buildPairingAPIResponse(cfg Config, snap PairingSnapshot, selectedIP, msg string) pairingAPIResponse {
-	resp := pairingAPIResponse{
-		OK:      true,
-		Message: msg,
+func (s *WebUIServer) pairingStatus(cfg Config, snap PairingSnapshot, selectedIP string) *pairingStatusView {
+	resp := &pairingStatusView{
 		Status:  snap,
 		LANPort: cfg.LANPort,
 	}
@@ -783,52 +700,21 @@ func (s *WebUIServer) pairingOutcomeMessage(langPref string, outcome PairingOutc
 	}
 }
 
-func (s *WebUIServer) handleGenerateTokenJSON(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	if !s.validCSRF(r) {
-		writeJSONResponse(w, http.StatusForbidden, map[string]any{
-			"ok":      false,
-			"message": s.localizer.T(cfg.Language, "ui.err_csrf"),
-		})
-		return
-	}
+// previewToken makes a new token and puts it into the form. It is saved with the other settings.
+func (s *WebUIServer) previewToken(form url.Values) actionResult {
+	lang := s.store.Get().Language
 	token, err := GenerateToken()
 	if err != nil {
-		writeJSONResponse(w, http.StatusInternalServerError, map[string]any{
-			"ok":      false,
-			"message": s.localizer.T(cfg.Language, "ui.err_save_failed"),
-		})
-		return
+		result := failedAction(http.StatusInternalServerError, s.localizer.T(lang, "ui.err_save_failed"), err)
+		result.edits = form
+		return result
 	}
-	writeJSONResponse(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"token": token,
-	})
-}
-
-// handleGenerateTokenPreview provides a no-JS fallback for the Regenerate token button:
-// it generates a fresh 32-hex token and re-renders the form without saving to config.json.
-func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
+	edits := maps.Clone(form)
+	edits.Set("token", token)
+	return actionResult{
+		answer: actionAnswer{OK: true, Message: s.localizer.T(lang, "ui.msg_token_regenerated"), Token: token},
+		edits:  edits,
 	}
-	if !s.validCSRF(r) {
-		http.Error(w, s.localizer.T(cfg.Language, "ui.err_csrf"), http.StatusForbidden)
-		return
-	}
-	saved := s.formView(cfg)
-	newToken, err := GenerateToken()
-	if err != nil {
-		s.renderIndex(w, http.StatusInternalServerError, cfg.Language, saved, saved, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
-		return
-	}
-
-	form := saved
-	form.keepEdits(r.PostForm)
-	form.Token = newToken
-	s.renderIndex(w, http.StatusOK, cfg.Language, saved, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
 }
 
 // formView returns the settings in use as the form shows them.
@@ -930,26 +816,16 @@ func (s *WebUIServer) settingsError(err error, change SettingsChange, cur Config
 	}
 }
 
-func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
+func (s *WebUIServer) saveSettings(form url.Values) actionResult {
 	cur := s.store.Get()
-	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
-
-	if err := r.ParseForm(); err != nil {
-		s.respondSettingsError(w, r, wantsJSON, http.StatusBadRequest, "", s.localizer.T(cur.Language, "ui.err_save_failed"))
-		return
-	}
-	if !s.validCSRF(r) {
-		s.logger.Warnf("webui: rejected POST /settings (invalid CSRF token)")
-		s.respondSettingsError(w, r, wantsJSON, http.StatusForbidden, "", s.localizer.T(cur.Language, "ui.err_csrf"))
-		return
-	}
-
-	change := settingsChange(r.PostForm)
+	change := settingsChange(form)
 	result, err := s.settings.Change(change)
 	if err != nil {
-		statusCode, field, message := s.settingsError(err, change, cur)
-		s.respondSettingsError(w, r, wantsJSON, statusCode, field, message)
-		return
+		status, field, message := s.settingsError(err, change, cur)
+		failed := failedAction(status, message, nil) // Settings has logged it
+		failed.answer.Field = field
+		failed.edits = form
+		return failed
 	}
 
 	lang := result.Config.Language
@@ -966,47 +842,34 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		message += " " + s.localizer.T(lang, "ui.err_autostart")
 	}
 
-	if wantsJSON {
-		// The page is in the language it was loaded with, which another tab may have changed since.
-		pageLang := s.listedLanguage(cur.Language)
-		if r.PostForm.Has("was_language") {
-			pageLang = r.PostForm.Get("was_language")
-		}
-		settings := s.formView(result.Config)
-		writeJSONResponse(w, http.StatusOK, settingsAPIResponse{
-			OK:              true,
-			Message:         message,
-			Reload:          s.localizer.Resolve(pageLang) != s.localizer.Resolve(settings.Language),
-			PairingClosed:   result.PairingClosed,
-			Settings:        &settings,
-			AutostartFailed: result.AutostartErr != nil,
-		})
-		return
+	// The page is in the language it was loaded with, which another tab may have changed since.
+	pageLang := s.listedLanguage(cur.Language)
+	if form.Has("was_language") {
+		pageLang = form.Get("was_language")
 	}
-
-	param := "status"
-	if result.AutostartErr != nil {
-		param = "error"
+	settings := s.formView(result.Config)
+	return actionResult{
+		answer: actionAnswer{
+			OK:            true,
+			Message:       message,
+			IsError:       result.AutostartErr != nil,
+			Settings:      &settings,
+			PairingClosed: result.PairingClosed,
+		},
+		reload: s.localizer.Resolve(pageLang) != s.localizer.Resolve(settings.Language),
 	}
-	http.Redirect(w, r, "/?"+param+"="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
-func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Request, wantsJSON bool, statusCode int, field, message string) {
-	if wantsJSON {
-		writeJSONResponse(w, statusCode, settingsAPIResponse{
-			OK:      false,
-			Message: message,
-			Field:   field,
-		})
-		return
-	}
-	http.Redirect(w, r, "/?error="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPref string, saved, form webUIFormView, requestedIP, flashMsg string, flashIsError bool) {
+func (s *WebUIServer) renderIndex(w http.ResponseWriter, requestedIP string, message pageMessage) {
+	savedCfg := s.store.Get()
+	langPref := savedCfg.Language
 	resolvedLang := s.localizer.Resolve(langPref)
 	netInfo := s.detectNetwork()
-	savedCfg := s.store.Get()
+	saved := s.formView(savedCfg)
+	form := saved
+	if message.edits != nil {
+		form.keepEdits(message.edits)
+	}
 
 	otherIPs := make([]otherIPView, 0, len(netInfo.Others))
 	for _, iface := range netInfo.Others {
@@ -1019,10 +882,6 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 
 	pluginIPOptions := buildPluginIPOptions(netInfo)
 	selectedPluginIP := selectPluginIP(netInfo, requestedIP)
-	downloadURL := "/download/flyclip.lua"
-	if selectedPluginIP != "" && selectedPluginIP != netInfo.PrimaryIP {
-		downloadURL = "/download/flyclip.lua?ip=" + url.QueryEscape(selectedPluginIP)
-	}
 
 	snap := s.pairing.Status()
 	pView := pairingView{
@@ -1083,6 +942,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		PluginIntro:           s.localizer.T(langPref, "ui.plugin_intro"),
 		PluginIPLabel:         s.localizer.T(langPref, "ui.plugin_ip_label"),
 		PluginIPHint:          s.localizer.T(langPref, "ui.plugin_ip_hint"),
+		PluginIPChoose:        s.localizer.T(langPref, "ui.plugin_ip_choose"),
 		PluginNoIPWarning:     s.localizer.T(langPref, "ui.plugin_no_ip_warning"),
 		PluginDownloadPC:      s.localizer.T(langPref, "ui.plugin_download_pc"),
 		PluginWiFiStart:       s.localizer.T(langPref, "ui.plugin_wifi_start"),
@@ -1117,7 +977,6 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		OtherIPs:           otherIPs,
 		PluginIPOptions:    pluginIPOptions,
 		SelectedPluginIP:   selectedPluginIP,
-		DownloadPluginURL:  downloadURL,
 		SavedLANPort:       savedCfg.LANPort,
 		SavedConfirmExit:   savedCfg.ConfirmExit,
 		Pairing:            pView,
@@ -1125,15 +984,16 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		Saved:              saved,
 		ShortToken:         isShortToken(form.Token),
 		Languages:          s.localizer.Languages(),
-		FlashMessage:       flashMsg,
-		FlashIsError:       flashIsError,
+		FlashMessage:       message.answer.Message,
+		FlashIsError:       message.answer.IsError,
+		ErrorField:         message.answer.Field,
 		T:                  tView,
 		Help:               s.translateHelp(langPref, helpContent(savedCfg.LANPort)),
 		ClientMessagesJSON: template.JS(jsPayload),
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(statusCode)
+	w.WriteHeader(http.StatusOK)
 	_ = s.tmpl.Execute(w, data)
 }
 
@@ -1185,17 +1045,6 @@ func formatCountdownMMSS(seconds int) string {
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func (s *WebUIServer) validCSRF(r *http.Request) bool {
-	provided := strings.TrimSpace(r.Header.Get("X-CSRF-Token"))
-	if provided == "" {
-		provided = strings.TrimSpace(r.FormValue("csrf_token"))
-	}
-	if provided == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(provided), []byte(s.csrfToken)) == 1
-}
-
 func isShortToken(token string) bool {
 	trimmed := strings.TrimSpace(token)
 	n := utf8.RuneCountInString(trimmed)
@@ -1217,7 +1066,6 @@ func isAllowedLocalhostHost(hostHeader string) bool {
 func (s *WebUIServer) buildClientMessagesJSON(langPref string) template.JS {
 	jsPayload, _ := json.Marshal(clientMessages{
 		TokenShortWarning: s.localizer.T(langPref, "ui.token_short_warning"),
-		TokenRegenerated:  s.localizer.T(langPref, "ui.msg_token_regenerated"),
 		CopiedIP:          s.localizer.T(langPref, "ui.msg_copied_ip"),
 		CopiedPort:        s.localizer.T(langPref, "ui.msg_copied_port"),
 		CopiedToken:       s.localizer.T(langPref, "ui.msg_copied_token"),
@@ -1225,9 +1073,6 @@ func (s *WebUIServer) buildClientMessagesJSON(langPref string) template.JS {
 		CopiedPIN:         s.localizer.T(langPref, "ui.msg_copied_pin"),
 		CopiedLog:         s.localizer.T(langPref, "ui.msg_copied_log"),
 		CopyFailed:        s.localizer.T(langPref, "ui.msg_copy_failed"),
-		SaveFailed:        s.localizer.T(langPref, "ui.err_save_failed"),
-		PairingStartFail:  s.localizer.T(langPref, "ui.err_pairing_start"),
-		OpenFolderFailed:  s.localizer.T(langPref, "ui.err_log_folder_open"),
 		RequestFailed:     s.localizer.T(langPref, "ui.err_request_failed"),
 	})
 	return template.JS(jsPayload)
@@ -1263,18 +1108,11 @@ func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
 	resolvedLang := s.localizer.Resolve(cfg.Language)
 	errorsOnly := isErrorsOnlyParam(r.URL.Query().Get("errors"))
 
-	flashMsg := strings.TrimSpace(r.URL.Query().Get("status"))
-	flashErr := strings.TrimSpace(r.URL.Query().Get("error"))
-	isErr := false
-	if flashErr != "" {
-		flashMsg = flashErr
-		isErr = true
-	}
-
+	message := s.messages.take(r).answer
 	entries, countSummary, emptyMsg, readErr := s.buildLogViewState(cfg, errorsOnly)
-	if readErr != nil && flashMsg == "" {
-		flashMsg = s.localizer.T(cfg.Language, "ui.err_log_read")
-		isErr = true
+	if readErr != nil && message.Message == "" {
+		message.Message = s.localizer.T(cfg.Language, "ui.err_log_read")
+		message.IsError = true
 	}
 
 	data := webUILogPageData{
@@ -1289,8 +1127,8 @@ func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
 		CountSummary:   countSummary,
 		EmptyMessage:   emptyMsg,
 		LogText:        strings.Join(entries, "\n"),
-		FlashMessage:   flashMsg,
-		FlashIsError:   isErr,
+		FlashMessage:   message.Message,
+		FlashIsError:   message.IsError,
 		T: webUILogTextView{
 			PageTitle:       s.localizer.T(cfg.Language, "ui.log_page_title"),
 			Heading:         s.localizer.T(cfg.Language, "ui.log_heading"),
@@ -1338,89 +1176,41 @@ func (s *WebUIServer) handleLogJSON(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *WebUIServer) handleOpenLogFolder(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
-	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
-
-	if err := r.ParseForm(); err != nil {
-		s.respondOpenLogFolder(w, r, wantsJSON, false, http.StatusBadRequest, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
-		return
-	}
-	errorsOnly := isErrorsOnlyParam(r.FormValue("errors"))
-
-	if !s.validCSRF(r) {
-		s.logger.Warnf("webui: rejected POST /log/open-folder (invalid CSRF token)")
-		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusForbidden, s.localizer.T(cfg.Language, "ui.err_csrf"), true)
-		return
-	}
-
+func (s *WebUIServer) openLogFolder(url.Values) actionResult {
+	lang := s.store.Get().Language
 	dataDir := s.store.DataDir()
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		s.logger.Errorf("webui: failed to prepare log folder %s: %v", dataDir, err)
-		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
-		return
+	err := os.MkdirAll(dataDir, 0o700)
+	if err == nil {
+		err = s.openFolder(dataDir)
 	}
-
-	if err := s.openFolder(dataDir); err != nil {
-		s.logger.Errorf("webui: failed to open log folder %s: %v", dataDir, err)
-		s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusInternalServerError, s.localizer.T(cfg.Language, "ui.err_log_folder_open"), true)
-		return
+	if err != nil {
+		return failedAction(http.StatusInternalServerError, s.localizer.T(lang, "ui.err_log_folder_open"), fmt.Errorf("open %s: %w", dataDir, err))
 	}
-
 	s.logger.Infof("webui: opened log folder in File Explorer")
-	s.respondOpenLogFolder(w, r, wantsJSON, errorsOnly, http.StatusOK, s.localizer.T(cfg.Language, "ui.msg_log_folder_opened"), false)
+	return actionResult{answer: actionAnswer{OK: true, Message: s.localizer.T(lang, "ui.msg_log_folder_opened")}}
 }
 
-func (s *WebUIServer) respondOpenLogFolder(w http.ResponseWriter, r *http.Request, wantsJSON, errorsOnly bool, statusCode int, message string, isError bool) {
-	if wantsJSON {
-		writeJSONResponse(w, statusCode, map[string]any{
-			"ok":      !isError,
-			"message": message,
-		})
-		return
-	}
-	q := url.Values{}
-	if errorsOnly {
-		q.Set("errors", "1")
-	}
-	if isError {
-		q.Set("error", message)
-	} else {
-		q.Set("status", message)
-	}
-	http.Redirect(w, r, "/log?"+q.Encode(), http.StatusSeeOther)
-}
-
-// handleExit shuts FlyClip down from the settings page. The saved setting alone decides whether to
-// ask first, so an outdated page cannot skip the question; app.js asks in a dialog and sends
-// confirmed=1, and without it the question is a page of its own.
-func (s *WebUIServer) handleExit(w http.ResponseWriter, r *http.Request) {
+// exit shuts FlyClip down from the settings page. The saved setting alone decides whether to ask
+// first, so an outdated page cannot skip the question; app.js asks in a dialog and sends confirmed=1,
+// and without it the question is a page of its own.
+func (s *WebUIServer) exit(form url.Values) actionResult {
 	cfg := s.store.Get()
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
+	if cfg.ConfirmExit && form.Get("confirmed") == "" {
+		return actionResult{respond: func(w http.ResponseWriter) { s.renderExitPage(w, cfg.Language, form, false) }}
 	}
-	if !s.validCSRF(r) {
-		s.logger.Warnf("webui: rejected POST /exit (invalid CSRF token)")
-		http.Redirect(w, r, "/?error="+url.QueryEscape(s.localizer.T(cfg.Language, "ui.err_csrf")), http.StatusSeeOther)
-		return
-	}
-	if cfg.ConfirmExit && r.FormValue("confirmed") == "" {
-		s.renderExitPage(w, cfg.Language, false)
-		return
-	}
-
-	s.logger.Infof("webui: exit requested from the settings page")
-	// The browser must not keep this connection: the shutdown waits until it is done.
-	w.Header().Set("Connection", "close")
-	s.renderExitPage(w, cfg.Language, true)
-	if s.onExit != nil {
-		// Only starts the shutdown, which lets this response finish first.
-		s.onExit()
-	}
+	return actionResult{respond: func(w http.ResponseWriter) {
+		s.logger.Infof("webui: exit requested from the settings page")
+		// The browser must not keep this connection: the shutdown waits until it is done.
+		w.Header().Set("Connection", "close")
+		s.renderExitPage(w, cfg.Language, form, true)
+		if s.onExit != nil {
+			// Only starts the shutdown, which lets this response finish first.
+			s.onExit()
+		}
+	}}
 }
 
-func (s *WebUIServer) renderExitPage(w http.ResponseWriter, langPref string, closed bool) {
+func (s *WebUIServer) renderExitPage(w http.ResponseWriter, langPref string, form url.Values, closed bool) {
 	titleKey, textKey := "ui.exit_confirm_title", "ui.exit_warning"
 	if closed {
 		titleKey, textKey = "ui.exit_done_title", "ui.exit_done_text"
@@ -1431,6 +1221,8 @@ func (s *WebUIServer) renderExitPage(w http.ResponseWriter, langPref string, clo
 		Title:      s.localizer.T(langPref, titleKey),
 		Text:       s.localizer.T(langPref, textKey),
 		CancelText: s.localizer.T(langPref, "ui.exit_cancel"),
+		CancelURL:  s.pageAddress("/", form, "") + "#exit-btn",
+		SelectedIP: selectPluginIP(s.detectNetwork(), form.Get("ip")),
 		ExitText:   s.localizer.T(langPref, "ui.exit_button"),
 		CSRFToken:  s.csrfToken,
 	}

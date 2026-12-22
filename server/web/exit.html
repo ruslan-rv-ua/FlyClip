@@ -17,8 +17,9 @@
         <!-- Shown when the page cannot open the confirmation window, for example without JavaScript. -->
         <form method="post" action="/exit" class="exit-actions">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="ip" value="{{.SelectedIP}}">
           <input type="hidden" name="confirmed" value="1">
-          <a id="exit-page-cancel" class="btn btn-secondary" href="/#exit-btn">{{.CancelText}}</a>
+          <a id="exit-page-cancel" class="btn btn-secondary" href="{{.CancelURL}}">{{.CancelText}}</a>
           <button type="submit" id="exit-page-confirm" class="btn btn-danger">{{.ExitText}}</button>
         </form>
         {{end}}

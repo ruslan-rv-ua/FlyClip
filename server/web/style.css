@@ -542,6 +542,10 @@ a.btn {
   max-width: 24rem;
 }
 
+#plugin-ip-btn {
+  margin-top: 0.5rem;
+}
+
 .plugin-no-ip-warning {
   margin: 0 0 0.85rem;
 }

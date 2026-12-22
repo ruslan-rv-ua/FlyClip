@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Security
+
+- The settings and activity log pages no longer show text from their address as a message from FlyClip. Before, a link on any website could make FlyClip show a made-up message.
+- Without JavaScript in the browser, the one-time code of the Wi-Fi transfer no longer gets into the page address and the browser history.
+
 ### Fixed
 
 - Pressing Enter in the port or access token field of the settings page now saves the settings. Before, it put a new access token into the form and did not save the port.
@@ -22,6 +27,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Saving in a settings page that was opened earlier no longer brings back the old access token, port, and other settings that you have changed since then in another tab. Only what you change in that tab is saved, and afterwards it shows the settings that are really in use.
 - Saving other settings no longer turns **Start FlyClip with Windows** on again after you have turned it off in Task Manager or Windows Settings.
 - An access token written into `config.json` by hand with spaces around it now works. Before, the phone could not connect until you saved the settings on the settings page.
+- If FlyClip was restarted while a settings or activity log page stayed open, all actions there (saving, a new token, the Wi-Fi transfer, exit, opening the log folder) now say in the same way that the page is out of date and has to be reloaded.
+- Without JavaScript in the browser: after an error in the port or access token, everything you typed stays in the form and the field with the error is marked. Before, the form was cleared.
+- Without JavaScript in the browser: the PC address chosen for the plugin is now used for the download and the Wi-Fi transfer, and it is kept after other actions on the page.
 
 ## [0.2.0] - 2026-12-22
 

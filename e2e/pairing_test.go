@@ -64,17 +64,18 @@ func runPairingTests(t *testing.T, in *instance) ([]byte, string) {
 			t.Fatalf("Web UI with foreign Host: got %d, want 403", resp.StatusCode)
 		}
 
-		reqNoCSRF, err := http.NewRequest(http.MethodPost, in.uiBase()+"/api/pairing/start", nil)
+		reqNoCSRF, err := http.NewRequest(http.MethodPost, in.uiBase()+"/pairing/start", nil)
 		if err != nil {
 			t.Fatalf("new request: %v", err)
 		}
+		reqNoCSRF.Header.Set("Accept", "application/json")
 		respNoCSRF, err := noKeepAliveClient().Do(reqNoCSRF)
 		if err != nil {
-			t.Fatalf("POST /api/pairing/start without CSRF: %v", err)
+			t.Fatalf("POST /pairing/start without CSRF: %v", err)
 		}
 		_ = respNoCSRF.Body.Close()
 		if respNoCSRF.StatusCode != http.StatusForbidden {
-			t.Fatalf("POST /api/pairing/start without CSRF: got %d, want 403", respNoCSRF.StatusCode)
+			t.Fatalf("POST /pairing/start without CSRF: got %d, want 403", respNoCSRF.StatusCode)
 		}
 	})
 
@@ -100,7 +101,7 @@ func runPairingTests(t *testing.T, in *instance) ([]byte, string) {
 
 	// 2. Three wrong PIN submissions auto-lock the session.
 	t.Run("three_wrong_pins_lock_session", func(t *testing.T) {
-		started := postWebUIPairing(t, in.uiBase(), "/api/pairing/start", csrf)
+		started := postWebUIPairing(t, in.uiBase(), "/pairing/start", csrf)
 		if !started.Status.Active || len(started.Status.PIN) != 4 {
 			t.Fatalf("expected active 4-digit PIN session, got %+v", started.Status)
 		}
@@ -140,7 +141,7 @@ func runPairingTests(t *testing.T, in *instance) ([]byte, string) {
 	// 3. Valid 4-digit PIN downloads personalized flyclip.lua once and immediately closes the session.
 	var downloaded []byte
 	t.Run("valid_pin_single_use_download", func(t *testing.T) {
-		started := postWebUIPairing(t, in.uiBase(), "/api/pairing/start", csrf)
+		started := postWebUIPairing(t, in.uiBase(), "/pairing/start", csrf)
 		if !started.Status.Active || len(started.Status.PIN) != 4 {
 			t.Fatalf("expected active 4-digit PIN session, got %+v", started.Status)
 		}

@@ -105,7 +105,7 @@ func TestWebUIConfirmExitSetting(t *testing.T) {
 
 	tab.set("confirm_exit", "1")
 	// A new token without JavaScript re-renders the form and must keep the unsaved checkbox.
-	if rec := postWebUIForm(ui, "/token/preview", tab.form); !checked(rec.Body.String()) || !strings.Contains(rec.Body.String(), `data-confirm="0"`) {
+	if _, page := submit(t, ui, "/token/preview", tab.form); !checked(page) || !strings.Contains(page, `data-confirm="0"`) {
 		t.Fatal("the token preview lost the checkbox or took it for the saved setting")
 	}
 	tab.mustSave()
@@ -175,10 +175,7 @@ func TestWebUIExitRejectsRequestsWithoutToken(t *testing.T) {
 	for _, confirmExit := range []bool{true, false} {
 		ui, _, calls := newExitTestWebUI(t, "en", confirmExit)
 		for _, token := range []string{"", "wrong"} {
-			rec := postWebUIForm(ui, "/exit", url.Values{"csrf_token": {token}, "confirmed": {"1"}})
-			if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/?error=") {
-				t.Errorf("POST /exit with token %q: status = %d, Location = %q, want a redirect to the error", token, rec.Code, loc)
-			}
+			submit(t, ui, "/exit", url.Values{"csrf_token": {token}, "confirmed": {"1"}})
 		}
 		rec := httptest.NewRecorder()
 		ui.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766/exit?confirmed=1&csrf_token="+ui.CSRFToken(), nil))

@@ -14,10 +14,7 @@
 
   const pluginCard = document.querySelector(".card-plugin");
   const pluginIPSelect = document.getElementById("plugin-ip");
-  const downloadPluginLink = document.getElementById("download-plugin-link");
-  const pairingStartForm = document.getElementById("pairing-start-form");
   const pairingStartBtn = document.getElementById("pairing-start-btn");
-  const pairingStartIPInput = document.getElementById("pairing-start-ip");
   const pairingCancelForm = document.getElementById("pairing-cancel-form");
   const pairingDialog = document.getElementById("pairing-dialog");
   const pairingDialogStatus = document.getElementById("pairing-dialog-status");
@@ -120,17 +117,16 @@
     });
   }
 
-  // A message that came with the page: it was in the address, so take it out there. Otherwise it
-  // would come back with every reload.
+  // A message that came with the page. The server gives it only once, so its number in the address is
+  // of no more use.
   (function () {
     const message = statusRegion && statusRegion.querySelector(".status-banner");
     if (message && message.classList.contains("status-ok")) {
       removeLater(statusRegion, message);
     }
     const url = new URL(window.location.href);
-    if (url.searchParams.has("status") || url.searchParams.has("error")) {
-      url.searchParams.delete("status");
-      url.searchParams.delete("error");
+    if (url.searchParams.has("message")) {
+      url.searchParams.delete("message");
       window.history.replaceState(null, "", url.toString());
     }
   })();
@@ -173,6 +169,38 @@
 
   function setBusy(btn, busy) {
     if (btn) btn.classList.toggle("is-busy", busy);
+  }
+
+  // Does an action of the server and stays on the page. The answer always has ok, and a message if it
+  // failed; noAnswer means that FlyClip could not be reached.
+  async function sendAction(path, fields) {
+    let reached = false;
+    try {
+      const resp = await fetch(path, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams(fields),
+      });
+      reached = true;
+      return await resp.json();
+    } catch (_) {
+      return { ok: false, is_error: true, noAnswer: !reached, message: msg.requestFailed || "Error" };
+    }
+  }
+
+  // The same for a button, which is marked as busy in the meantime. Returns null if it is already.
+  async function sendActionOnce(btn, path, fields) {
+    if (isBusy(btn)) return null;
+    setBusy(btn, true);
+    try {
+      return await sendAction(path, fields);
+    } finally {
+      setBusy(btn, false);
+    }
+  }
+
+  function announceAnswer(answer) {
+    announceStatus(answer.message || "", Boolean(answer.is_error));
   }
 
   function openModalDialog() {
@@ -315,29 +343,13 @@
   if (regenerateBtn && tokenInput && csrfInput) {
     regenerateBtn.addEventListener("click", async function (event) {
       event.preventDefault();
-      if (isBusy(regenerateBtn)) return;
-      setBusy(regenerateBtn, true);
-      try {
-        const resp = await fetch("/api/token/generate", {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "X-CSRF-Token": csrfInput.value,
-          },
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok || !data.token) {
-          announceStatus(data.message || msg.requestFailed || "Error", true);
-          return;
-        }
-        tokenInput.value = data.token;
+      const answer = await sendActionOnce(regenerateBtn, regenerateBtn.formAction, { csrf_token: csrfInput.value });
+      if (!answer) return;
+      if (answer.ok) {
+        tokenInput.value = answer.token;
         updateShortTokenWarning();
-        announceStatus(msg.tokenRegenerated || "", false);
-      } catch (_) {
-        announceStatus(msg.requestFailed || "Error", true);
-      } finally {
-        setBusy(regenerateBtn, false);
       }
+      announceAnswer(answer);
     });
   }
 
@@ -365,50 +377,26 @@
     }
   }
 
-  if (form && csrfInput) {
+  if (form) {
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (isBusy(saveBtn)) return;
-      setBusy(saveBtn, true);
-      try {
-        const body = new URLSearchParams(new FormData(form));
-        const resp = await fetch(form.action, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            "X-CSRF-Token": csrfInput.value,
-          },
-          body: body.toString(),
-        });
-        const data = await resp.json();
-        clearFieldErrors();
-        if (!resp.ok || !data.ok) {
-          const text = data.message || msg.saveFailed || "Error";
-          if (!showFieldError(data.field, text)) announceStatus(text, true);
-          return;
-        }
-        showSettings(data.settings);
-        if (data.pairing_closed) {
-          hidePairing();
-        }
-        if (data.reload) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete("status");
-          url.searchParams.delete("error");
-          url.searchParams.set(data.autostart_failed ? "error" : "status", data.message || "");
-          // Keep the address chosen for the plugin.
-          const ip = getSelectedPluginIP();
-          if (ip) url.searchParams.set("ip", ip);
-          window.location.assign(url.toString());
-          return;
-        }
-        announceStatus(data.message || "", Boolean(data.autostart_failed));
-      } catch (_) {
-        announceStatus(msg.requestFailed || "Error", true);
-      } finally {
-        setBusy(saveBtn, false);
+      const answer = await sendActionOnce(saveBtn, form.action, new FormData(form));
+      if (!answer) return;
+      if (!answer.noAnswer) clearFieldErrors();
+      if (!answer.ok) {
+        if (!showFieldError(answer.field, answer.message)) announceAnswer(answer);
+        return;
       }
+      showSettings(answer.settings);
+      if (answer.pairing_closed) {
+        hidePairing();
+      }
+      if (answer.reload) {
+        // The page in the new language shows the message.
+        window.location.assign(answer.reload);
+        return;
+      }
+      announceAnswer(answer);
     });
   }
 
@@ -451,14 +439,10 @@
 
   function updateSelectedPluginIPUI() {
     const ip = getSelectedPluginIP();
-    if (pairingStartIPInput) {
-      pairingStartIPInput.value = ip;
-    }
-    if (downloadPluginLink) {
-      downloadPluginLink.href = ip
-        ? "/download/flyclip.lua?ip=" + encodeURIComponent(ip)
-        : "/download/flyclip.lua";
-    }
+    // Every form sends the address along, so the page still has it if it is loaded again.
+    document.querySelectorAll('input[type="hidden"][name="ip"]').forEach(function (input) {
+      input.value = ip;
+    });
     if (isPairingDialogShown() && ip && pairingURLCode && pairingURLRow) {
       const phoneURL = "http://" + ip + ":" + currentLANPort;
       pairingURLCode.textContent = phoneURL;
@@ -542,8 +526,8 @@
     watchedSessionID = 0;
     pairingRemainingSec = 0;
     // Show the start button again before the dialog closes, so focus can return to it.
-    if (pairingStartForm) {
-      pairingStartForm.hidden = false;
+    if (pairingStartBtn) {
+      pairingStartBtn.hidden = false;
     }
     closePairingDialog();
     if (pairingPINCode) {
@@ -618,44 +602,25 @@
     }
     // Open first, so the dialog remembers the start button and returns focus to it on close.
     openPairingDialog();
-    if (pairingStartForm) {
+    if (pairingStartBtn) {
       // Starting again during a transfer would silently replace the code: cancel first.
-      pairingStartForm.hidden = true;
+      pairingStartBtn.hidden = true;
     }
     startPairingTimers();
   }
 
   async function cancelPairing(reopenOnFailure) {
-    if (pairingCancelInFlight || !csrfInput) return;
+    if (pairingCancelInFlight || !pairingCancelForm) return;
     pairingCancelInFlight = true;
-    let data = null;
-    let failure = "";
-    let answered = false;
-    try {
-      const resp = await fetch("/api/pairing/cancel", {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "X-CSRF-Token": csrfInput.value,
-        },
-      });
-      answered = true;
-      data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        failure = data.message || msg.requestFailed || "Error";
-      }
-    } catch (_) {
-      failure = msg.requestFailed || "Error";
-    } finally {
-      pairingCancelInFlight = false;
-    }
+    const answer = await sendAction(pairingCancelForm.action, new FormData(pairingCancelForm));
+    pairingCancelInFlight = false;
 
-    if (failure && answered) {
+    if (!answer.ok && !answer.noAnswer) {
       // The code may still work on the phone: keep the dialog open and show the error inside it.
       if (reopenOnFailure && watchedSessionID > 0) {
         openPairingDialog();
       }
-      announceStatus(failure, true);
+      announceAnswer(answer);
       return;
     }
     hidePairing();
@@ -663,7 +628,7 @@
       pairingStartBtn.focus();
     }
     // Without an answer FlyClip is not running any more, and the transfer ended with it.
-    announceStatus(failure || (data && data.message) || "", Boolean(failure));
+    announceAnswer(answer);
   }
 
   async function pollPairingStatus() {
@@ -700,54 +665,32 @@
   if (pluginIPSelect) {
     pluginIPSelect.addEventListener("change", function () {
       updateSelectedPluginIPUI();
+      // A reload must keep the choice.
       const url = new URL(window.location.href);
-      if (url.searchParams.has("ip")) {
-        // A reload must not bring back the address chosen before.
-        url.searchParams.set("ip", getSelectedPluginIP());
-        window.history.replaceState(null, "", url.toString());
-      }
+      url.searchParams.set("ip", getSelectedPluginIP());
+      window.history.replaceState(null, "", url.toString());
     });
   }
 
-  if (pairingStartForm && csrfInput) {
-    pairingStartForm.addEventListener("submit", async function (event) {
+  if (pairingStartBtn && csrfInput) {
+    // The form of this button downloads the plugin, so the button is handled on its own.
+    pairingStartBtn.addEventListener("click", async function (event) {
       event.preventDefault();
-      if (isBusy(pairingStartBtn)) return;
-      setBusy(pairingStartBtn, true);
-      try {
-        const body = new URLSearchParams();
-        body.set("csrf_token", csrfInput.value);
-        const ip = getSelectedPluginIP();
-        if (ip) body.set("ip", ip);
-
-        const resp = await fetch("/api/pairing/start", {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            "X-CSRF-Token": csrfInput.value,
-          },
-          body: body.toString(),
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) {
-          announceStatus(data.message || msg.pairingStartFailed || "Error", true);
-          return;
-        }
-        applyPairingPayload(data);
+      const answer = await sendActionOnce(pairingStartBtn, pairingStartBtn.formAction, {
+        csrf_token: csrfInput.value,
+        ip: getSelectedPluginIP(),
+      });
+      if (!answer) return;
+      if (answer.ok) {
+        applyPairingPayload(answer);
         // The modal dialog announces its title, the address and the code by itself.
-        if (!pairingDialogIsModal) {
-          announceStatus(data.message || "", false);
-        }
-      } catch (_) {
-        announceStatus(msg.requestFailed || "Error", true);
-      } finally {
-        setBusy(pairingStartBtn, false);
+        if (pairingDialogIsModal) return;
       }
+      announceAnswer(answer);
     });
   }
 
-  if (pairingCancelForm && csrfInput) {
+  if (pairingCancelForm) {
     pairingCancelForm.addEventListener("submit", function (event) {
       event.preventDefault();
       cancelPairing(false);
@@ -790,8 +733,8 @@
 
   if (pluginCard && pluginCard.getAttribute("data-pairing-active") === "1" && watchedSessionID > 0) {
     openPairingDialog();
-    if (pairingStartForm) {
-      pairingStartForm.hidden = true;
+    if (pairingStartBtn) {
+      pairingStartBtn.hidden = true;
     }
     startPairingTimers();
   }
@@ -909,33 +852,11 @@
     });
   }
 
-  if (openLogFolderForm && csrfInput) {
+  if (openLogFolderForm) {
     openLogFolderForm.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (isBusy(openLogFolderBtn)) return;
-      setBusy(openLogFolderBtn, true);
-      try {
-        const body = new URLSearchParams(new FormData(openLogFolderForm));
-        const resp = await fetch(openLogFolderForm.action, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            "X-CSRF-Token": csrfInput.value,
-          },
-          body: body.toString(),
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) {
-          announceStatus(data.message || msg.openFolderFailed || msg.requestFailed || "Error", true);
-          return;
-        }
-        announceStatus(data.message || "", false);
-      } catch (_) {
-        announceStatus(msg.requestFailed || "Error", true);
-      } finally {
-        setBusy(openLogFolderBtn, false);
-      }
+      const answer = await sendActionOnce(openLogFolderBtn, openLogFolderForm.action, new FormData(openLogFolderForm));
+      if (answer) announceAnswer(answer);
     });
   }
 })();
