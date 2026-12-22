@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+The plugin itself has not changed since FlyClip 0.2.0. If you already use the plugin from that version, you do not need to transfer it to your phone again.
+
 ### Security
 
 - The settings and activity log pages no longer show text from their address as a message from FlyClip. Before, a link on any website could make FlyClip show a made-up message.
@@ -86,7 +90,8 @@ The **Send to PC** fixes are in the phone plugin: after updating FlyClip on Wind
 
 - Initial release.
 
-[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ruslan-rv-ua/FlyClip/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ruslan-rv-ua/FlyClip/releases/tag/v0.1.0
