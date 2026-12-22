@@ -3,16 +3,16 @@ id: TASK-15
 title: >-
   Web UI: поставити плагін першим і прибрати окремий розділ «Дані для
   підключення»
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:58:10Z'
-updated_date: '2026-12-22T11:06:03Z'
+updated_date: '2026-12-22T11:29:19Z'
 field_updated_at:
-  status: '2026-12-22T10:35:59.457Z'
+  status: '2026-12-22T11:29:19.902Z'
   assignee: '2026-12-22T10:35:59.457Z'
   labels: '2026-12-22T08:58:34.877Z'
-  content: '2026-12-22T11:06:03.266Z'
+  content: '2026-12-22T11:29:19.903Z'
 labels:
   - web-ui
   - a11y
@@ -44,6 +44,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T10:37:35Z'
     checked: {ac: [1, 2, 3, 4, 5], dod: [1]}
+  - at: '2026-12-22T11:29:19Z'
+    from: In Progress
+    status: Done
+    checked: {dod: [2]}
 ---
 
 ## Description
@@ -74,7 +78,7 @@ workflow_history:
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [x] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
-- [ ] #2 З NVDA перевірено порядок розділів, читання адреси ПК і попередження про відсутню мережу
+- [x] #2 З NVDA перевірено порядок розділів, читання адреси ПК і попередження про відсутню мережу
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -99,3 +103,11 @@ Not done yet: e2e tests were not run (they need FlyClip closed and the real clip
 
 Update 2026-12-22: the e2e tests (go test -tags e2e ./e2e/) were run on commit 817bb17 and all passed. Only the NVDA check is left.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The settings page now starts with the SandFly plugin, then the server settings, then the security notes. The PC address and the other addresses are in the server settings; the separate connection section is gone. Without a network address, a warning before the plugin buttons says that flyclip.lua will come without one.
+
+Checked with unit tests, e2e tests and by the user with NVDA (section order, PC address, warning without a network).
+<!-- SECTION:FINAL_SUMMARY:END -->
