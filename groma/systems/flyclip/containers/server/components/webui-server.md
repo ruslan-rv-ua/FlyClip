@@ -12,7 +12,7 @@ groma:
 description: Loopback-only accessible HTML settings panel and token endpoints
 ---
 
-Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings, serves static CSS/JS assets, handles settings saves with atomic LAN port rebinding and tray label refresh, supports token generation via JSON and no-JS form fallback, and exposes an ExtraRoutes extension seam.
+Binds strictly to 127.0.0.1:<uiPort> with Host-header validation, strict security headers (CSP, X-Frame-Options: DENY, Cache-Control: no-store), and per-process CSRF tokens. Renders the embedded server/web/index.html template with detected LAN IPv4 addresses and localized strings, serves static CSS/JS assets, handles settings saves with atomic LAN port rebinding and tray label refresh, supports token generation via JSON and no-JS form fallback, shuts FlyClip down on POST /exit (asking first when confirm_exit is on), and exposes an ExtraRoutes extension seam.
 
 ## Relationships
 

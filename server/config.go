@@ -29,6 +29,7 @@ type Config struct {
 	Language      string `json:"language"`
 	OpenUIOnStart bool   `json:"open_ui_on_start"`
 	VerboseLog    bool   `json:"verbose_log"`
+	ConfirmExit   bool   `json:"confirm_exit"` // on when missing from the file, see LoadOrCreateConfig
 }
 
 // Validate checks that configuration fields have safe, usable values.
@@ -88,6 +89,7 @@ func LoadOrCreateConfig(dataDir string) (Config, bool, error) {
 			Language:      "",
 			OpenUIOnStart: false,
 			VerboseLog:    false,
+			ConfirmExit:   true,
 		}
 		if saveErr := SaveConfigAtomic(dataDir, cfg); saveErr != nil {
 			return Config{}, false, saveErr
@@ -98,7 +100,8 @@ func LoadOrCreateConfig(dataDir string) (Config, bool, error) {
 		return Config{}, false, fmt.Errorf("read config %s: %w", path, err)
 	}
 
-	var cfg Config
+	// FlyClip 0.1 wrote no confirm_exit: a missing field must leave the confirmation on.
+	cfg := Config{ConfirmExit: true}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, false, fmt.Errorf("parse config %s: %w", path, err)
 	}

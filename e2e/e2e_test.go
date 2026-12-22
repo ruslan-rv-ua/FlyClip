@@ -94,6 +94,8 @@ func TestE2E(t *testing.T) {
 
 	t.Run("portability", func(t *testing.T) { runPortabilityTests(t, primary, baseDir) })
 
+	t.Run("web_ui_exit", func(t *testing.T) { runWebUIExitTests(t, baseDir) })
+
 	t.Run("no_traces", func(t *testing.T) {
 		after := takeTraceSnapshot(t)
 		checkNoNewTraces(t, before, after)

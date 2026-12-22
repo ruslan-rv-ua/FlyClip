@@ -382,6 +382,20 @@
               <div class="checkbox-option">
                 <div class="checkbox-card">
                   <input
+                    id="confirm-exit"
+                    name="confirm_exit"
+                    type="checkbox"
+                    value="1"
+                    aria-describedby="confirm-exit-hint"
+                    {{if .Form.ConfirmExit}}checked{{end}}>
+                  <label for="confirm-exit">{{.T.ConfirmExitLabel}}</label>
+                </div>
+                <p id="confirm-exit-hint" class="hint checkbox-hint">{{.T.ConfirmExitHint}}</p>
+              </div>
+
+              <div class="checkbox-option">
+                <div class="checkbox-card">
+                  <input
                     id="verbose-log"
                     name="verbose_log"
                     type="checkbox"
@@ -443,6 +457,31 @@
           {{end}}
           {{end}}
         </div>
+      </dialog>
+
+      <section class="card card-exit" aria-labelledby="exit-heading">
+        <h2 id="exit-heading">{{.T.ExitSection}}</h2>
+        <p id="exit-warning">{{.T.ExitWarning}}</p>
+        <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" id="exit-btn" class="btn btn-secondary">{{.T.ExitButton}}</button>
+        </form>
+      </section>
+
+      <!--
+        app.js opens this window when the confirmation is on. Without JavaScript or <dialog> support
+        the server asks on a page of its own (exit.html). The cancel button comes first, so it gets
+        the focus and a repeated Enter cannot close FlyClip.
+      -->
+      <dialog id="exit-dialog" class="exit-dialog" role="alertdialog" aria-labelledby="exit-dialog-heading" aria-describedby="exit-dialog-text">
+        <h2 id="exit-dialog-heading">{{.T.ExitConfirmTitle}}</h2>
+        <p id="exit-dialog-text">{{.T.ExitWarning}}</p>
+        <form id="exit-confirm-form" method="post" action="/exit" class="exit-actions">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="confirmed" value="1">
+          <button type="button" id="exit-cancel-btn" class="btn btn-secondary" aria-keyshortcuts="Escape">{{.T.ExitCancel}}</button>
+          <button type="submit" id="exit-confirm-btn" class="btn btn-danger">{{.T.ExitButton}}</button>
+        </form>
       </dialog>
     </main>
   </div>

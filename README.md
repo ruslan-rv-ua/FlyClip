@@ -57,7 +57,7 @@ $got = (Get-FileHash $exe -Algorithm SHA256).Hash
 if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' } else { 'DOES NOT MATCH - do not run it' }
 ```
 
-**To update:** exit FlyClip from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
+**To update:** exit FlyClip with the **Exit FlyClip** button at the bottom of its settings page or from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
 
 ### With Scoop
 
@@ -73,7 +73,7 @@ Scoop adds a **FlyClip** shortcut to your Start Menu and persists the `data` fol
 
 **The firewall and Scoop:** Scoop installs every version into a new folder, and Windows ties its firewall permission for a program to that folder. If you only choose **Allow access** when Windows asks, the permission covers that one version, and after an update your phone can no longer connect. Create the rule for the port instead (step 3 in [Windows Defender Firewall](#windows-defender-firewall)): it keeps working after updates. If the rule is there before you first start FlyClip, Windows does not need to ask at all.
 
-**To update:** first exit FlyClip from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
+**To update:** first exit FlyClip with the **Exit FlyClip** button at the bottom of its settings page or from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
 
 ```powershell
 scoop update flyclip
@@ -134,7 +134,7 @@ You do **not** need to delete FlyClip in SandFly before updating: importing a ne
 
 ## What gets written where
 
-- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, `open_ui_on_start`, and `verbose_log` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip logs the failure, reports the error in a dialog, and refuses to overwrite your file.
+- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, `open_ui_on_start`, `verbose_log`, and `confirm_exit` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip logs the failure, reports the error in a dialog, and refuses to overwrite your file.
 - **`data\flyclip.log` (and `data\flyclip.log.old`)** — portable activity log capped at 256 KiB with rotation to `flyclip.log.old`. Errors and warnings are always recorded; enabling **Verbose log (for diagnostics)** in settings temporarily adds connection events, token/PIN check outcomes, and payload byte sizes (and bakes the verbose flag into personalized `flyclip.lua` downloads so re-importing the plugin writes detailed steps to SandFly's log as well). You can open the log directly from the tray menu (**Open log**) or view it on the localhost Web UI **Activity log** page (`127.0.0.1`: last 300 entries newest-first, **Errors only** filter, **Copy**, and **Open log folder**). Clipboard contents, access tokens, and Wi-Fi pairing PINs are never written to logs.
 - **Nothing in `%APPDATA%`, `%LOCALAPPDATA%`, or the Windows registry.** FlyClip writes zero files or registry keys outside its own `data\` directory.
 - **Operating-system and package-manager state (not written by FlyClip):** Windows Defender Firewall stores any inbound rule you allow; Scoop stores its app installation under `~\scoop\apps\flyclip`, a Start Menu shortcut, and the persisted `~\scoop\persist\flyclip\data` junction.

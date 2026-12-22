@@ -156,9 +156,10 @@ func TestWebUISectionOrderStartsWithPlugin(t *testing.T) {
 				`id="pairing-start-btn"`,
 				`<h2 id="settings-heading">`+tc.settings,
 				`<h2 id="security-heading">`+tc.security,
+				`<h2 id="exit-heading">`,
 			)
-			if n := strings.Count(body, "<section"); n != 3 {
-				t.Errorf("page has %d sections, want 3", n)
+			if n := strings.Count(body, "<section"); n != 4 {
+				t.Errorf("page has %d sections, want 4", n)
 			}
 			if strings.Contains(body, tc.removed) {
 				t.Errorf("page still contains the removed section %q", tc.removed)

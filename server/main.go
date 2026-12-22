@@ -108,6 +108,7 @@ func main() {
 				tray.RefreshLabels()
 			}
 		},
+		OnExit: stopSignals,
 	})
 	if err != nil {
 		shutServers(lanMgr, nil)

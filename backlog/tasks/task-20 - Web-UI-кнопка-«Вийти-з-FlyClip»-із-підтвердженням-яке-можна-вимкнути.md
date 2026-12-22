@@ -1,9 +1,15 @@
 ---
 id: TASK-20
 title: 'Web UI: кнопка «Вийти з FlyClip» із підтвердженням, яке можна вимкнути'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T11:44:33Z'
+updated_date: '2026-12-22T12:24:48Z'
+field_updated_at:
+  status: '2026-12-22T12:24:48.763Z'
+  assignee: '2026-12-22T12:24:48.763Z'
+  content: '2026-12-22T12:24:48.763Z'
 labels:
   - web-ui
   - server
@@ -23,6 +29,9 @@ ordinal: 10500
 workflow_history:
   - at: '2026-12-22T11:44:35Z'
     status: To Do
+  - at: '2026-12-22T12:24:48Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -58,3 +67,13 @@ workflow_history:
 - [ ] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 - [ ] #2 Кнопку, підтвердження і повідомлення після виходу перевірено з NVDA
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. config.go: нове поле confirm_exit. LoadOrCreateConfig читає файл поверх значення true, тому відсутнє поле означає «увімкнено».
+2. webui.go: POST /exit із CSRF. Чи питати підтвердження, вирішує сервер: якщо confirm_exit увімкнено і в запиті немає confirmed=1, він віддає сторінку підтвердження; інакше віддає сторінку «FlyClip закрито» і викликає OnExit. Стилі цієї сторінки вбудовано в неї, бо сервер одразу зупиняється.
+3. main.go: OnExit = те саме stopSignals, що й у пункті «Вихід» трею.
+4. index.html, app.js, style.css: розділ із кнопкою в самому кінці сторінки, прапорець у налаштуваннях, модальне вікно підтвердження (alertdialog, перший фокус на «Скасувати»). JavaScript лише показує вікно; форма надсилається звичайним способом, тож шлях із JavaScript і без нього один.
+5. Тексти uk/en, тести (config, webui, e2e зі справжнім процесом), README, CHANGELOG, перевірка в браузері.
+<!-- SECTION:PLAN:END -->

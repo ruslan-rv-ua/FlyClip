@@ -12,7 +12,7 @@ groma:
 description: Process bootstrap, single-instance guard, and graceful shutdown
 ---
 
-Serves as the FlyClip.exe entry point. Initializes embedded locales, resolves the portable data\ directory next to the executable, acquires a Win32 named mutex (implemented in Windows-only server/single_instance_windows.go, outside the Go scanner's linux/amd64 context) so duplicate launches open the running Web UI and exit, loads configuration, wires and starts the LAN TCP server, localhost Web UI, and Windows system tray, and coordinates graceful shutdown on OS signals or tray exit.
+Serves as the FlyClip.exe entry point. Initializes embedded locales, resolves the portable data\ directory next to the executable, acquires a Win32 named mutex (implemented in Windows-only server/single_instance_windows.go, outside the Go scanner's linux/amd64 context) so duplicate launches open the running Web UI and exit, loads configuration, wires and starts the LAN TCP server, localhost Web UI, and Windows system tray, and coordinates graceful shutdown on OS signals, tray exit, or the exit button of the settings page.
 
 ## Relationships
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,9 @@ func TestLoadOrCreateConfigFirstRunAndReload(t *testing.T) {
 	}
 	if cfg.VerboseLog {
 		t.Fatal("expected VerboseLog = false by default")
+	}
+	if !cfg.ConfirmExit {
+		t.Fatal("expected ConfirmExit = true by default")
 	}
 	if cfg.Language != "" {
 		t.Fatalf("Language = %q, want empty string for auto-detect", cfg.Language)
@@ -243,4 +247,45 @@ func TestConfigStoreUpdateAndConcurrency(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// A config.json from FlyClip 0.1 has no confirm_exit; that must mean "ask before the exit".
+func TestConfirmExitIsOnWhenMissingAndKeepsTheChoice(t *testing.T) {
+	const old = `{"lan_port": 8765, "ui_port": 8766, "token": "old-token", "language": "uk", "open_ui_on_start": true, "verbose_log": false%s}`
+	for _, tc := range []struct {
+		name, field string
+		want        bool
+	}{
+		{"missing", "", true},
+		{"on", `, "confirm_exit": true`, true},
+		{"off", `, "confirm_exit": false`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			if err := os.WriteFile(ConfigPath(dataDir), fmt.Appendf(nil, old, tc.field), 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			store, _, err := NewConfigStore(dataDir)
+			if err != nil {
+				t.Fatalf("NewConfigStore: %v", err)
+			}
+			if got := store.Get(); got.ConfirmExit != tc.want || got.Token != "old-token" || !got.OpenUIOnStart {
+				t.Fatalf("loaded config = %+v, want ConfirmExit = %t and the other settings unchanged", got, tc.want)
+			}
+
+			// The choice survives a save and a restart.
+			for _, choice := range []bool{false, true} {
+				if _, err := store.Update(func(c *Config) error { c.ConfirmExit = choice; return nil }); err != nil {
+					t.Fatalf("Update: %v", err)
+				}
+				reloaded, _, err := LoadOrCreateConfig(dataDir)
+				if err != nil {
+					t.Fatalf("LoadOrCreateConfig: %v", err)
+				}
+				if reloaded.ConfirmExit != choice {
+					t.Fatalf("ConfirmExit after a restart = %t, want %t", reloaded.ConfirmExit, choice)
+				}
+			}
+		})
+	}
 }
