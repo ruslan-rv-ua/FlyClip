@@ -1,16 +1,16 @@
 ---
 id: TASK-21
 title: 'Web UI: виправити клавіатуру, фокус і закриття вікон'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T17:07:01Z'
-updated_date: '2026-12-22T17:32:06Z'
+updated_date: '2026-12-22T17:40:13Z'
 field_updated_at:
-  status: '2026-12-22T17:20:48.811Z'
+  status: '2026-12-22T17:40:13.820Z'
   assignee: '2026-12-22T17:20:48.811Z'
   labels: '2026-12-22T17:17:37.235Z'
-  content: '2026-12-22T17:32:06.541Z'
+  content: '2026-12-22T17:40:13.820Z'
 labels:
   - web-ui
   - a11y
@@ -39,6 +39,9 @@ workflow_history:
     checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], dod: [1]}
   - at: '2026-12-22T17:32:06Z'
     checked: {dod: [2]}
+  - at: '2026-12-22T17:40:13Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -104,3 +107,9 @@ Escape і кнопка скасування щоразу показують «Н
 
 Перевірку з NVDA підтвердив користувач 2026-12-22.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Enter у полях порту й токена зберігає налаштування, а не створює новий токен. Кнопки не втрачають фокус після натискання. Tab і Shift+Tab ходять по колу всередині вікон довідки, передачі та виходу. Вікно передачі можна закрити, коли FlyClip зупинився. Перевірено тестами, повним e2e, у вбудованому браузері; перевірку з NVDA підтвердив користувач 2026-12-22.
+<!-- SECTION:FINAL_SUMMARY:END -->
