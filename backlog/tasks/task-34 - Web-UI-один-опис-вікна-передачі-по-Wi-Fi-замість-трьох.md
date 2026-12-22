@@ -1,13 +1,13 @@
 ---
 id: TASK-34
 title: 'Web UI: один опис вікна передачі по Wi-Fi замість трьох'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-22T18:23:55Z'
-updated_date: '2026-12-22T21:18:48Z'
+updated_date: '2026-12-22T21:21:31Z'
 field_updated_at:
-  status: '2026-12-22T21:13:53.091Z'
-  content: '2026-12-22T21:18:48.466Z'
+  status: '2026-12-22T21:21:31.779Z'
+  content: '2026-12-22T21:21:20.343Z'
 labels:
   - web-ui
   - pairing
@@ -37,6 +37,11 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T21:18:48Z'
     checked: {ac: [1, 2, 3, 4, 5], dod: [1]}
+  - at: '2026-12-22T21:21:20Z'
+    checked: {dod: [2]}
+  - at: '2026-12-22T21:21:31Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -67,7 +72,7 @@ workflow_history:
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [x] #1 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
-- [ ] #2 З NVDA у звичайному браузері перевірено, що адреса й код у вікні передачі озвучуються як раніше
+- [x] #2 З NVDA у звичайному браузері перевірено, що адреса й код у вікні передачі озвучуються як раніше
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -97,4 +102,8 @@ workflow_history:
 Помічено: TestLANServerErrorsLimitsAndTimeout зрідка падає (6 разів із 300 на develop, 4 із 300 у гілці); до цієї задачі не стосується.
 CHANGELOG не змінено: для користувачів нічого помітного. Документ про архітектуру не змінено: цього там не описано. Карту Groma оновлено.
 Копія для NVDA: build\FlyClip-task34\FlyClip-task34.exe, http://127.0.0.1:18942/
+
+Перевірку вікна передачі з NVDA користувач провів 2026-12-22: усе добре.
+
+Наскрізні тести на цьому коді не запускалися: вони перезаписують справжній буфер обміну, а користувач дозволу на це не давав.
 <!-- SECTION:NOTES:END -->

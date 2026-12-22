@@ -4,9 +4,9 @@ title: 'Тести: одна імітація SandFly замість двох'
 status: To Do
 assignee: []
 created_date: '2026-12-22T18:23:56Z'
-updated_date: '2026-12-22T20:21:26Z'
+updated_date: '2026-12-22T21:21:24Z'
 field_updated_at:
-  content: '2026-12-22T20:21:26.927Z'
+  content: '2026-12-22T21:21:24.369Z'
 labels:
   - testing
   - sandfly
@@ -20,6 +20,7 @@ references:
   - sandfly-plugin/testdata/plugin_test.lua
   - e2e/testdata/sandfly_bridge.lua
   - server/logger_test.go
+  - server/lan_test.go
 priority: low
 type: chore
 workflow_history:
@@ -49,6 +50,7 @@ SandFly у тестах імітовано двічі: у sandfly-plugin/testdat
 - [ ] #3 Жодної перевірки не втрачено: спільна імітація перевіряє все, що раніше перевіряла хоча б одна з двох
 - [ ] #4 Тести плагіна й наскрізні тести проходять
 - [ ] #5 TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN не падає, коли випадковий номер порту містить цифри тестового PIN, і так само знаходить PIN у журналі, якщо він туди потрапить
+- [ ] #6 TestLANServerErrorsLimitsAndTimeout не падає через з'єднання, яке ПК обриває до того, як прочитав завеликий запит; перевірку відповіді payload_too_large збережено
 <!-- AC:END -->
 
 ## Definition of Done
@@ -60,4 +62,8 @@ SandFly у тестах імітовано двічі: у sandfly-plugin/testdat
 
 <!-- SECTION:NOTES:BEGIN -->
 Додано 2026-12-22 за згодою користувача (знайдено під час TASK-33): TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN у server/logger_test.go зрідка падає, приблизно 2–4 рази на 1500 запусків. Тест шукає цифри PIN у всьому журналі, а випадковий номер порту може їх містити, наприклад порт 54826 і PIN 4826. На роботу FlyClip це не впливає. Перевірку на витік PIN не послаблювати.
+
+Додано 2026-12-22 за згодою користувача (знайдено під час TASK-34): TestLANServerErrorsLimitsAndTimeout у server/lan_test.go зрідка падає (4 рази з 300) на перевірці завеликого запиту: читання відповіді закінчується помилкою «connection was forcibly closed». Імовірна причина, не доведена: ПК закриває з'єднання, коли ще є непрочитані дані, і Windows скидає його разом із відповіддю. Користувачі навряд чи це помічають: плагін сам перевіряє розмір перед надсиланням.
+
+Наскрізні тести (go test -tags e2e) перезаписують справжній буфер обміну. Запускати їх лише після дозволу користувача безпосередньо перед запуском.
 <!-- SECTION:NOTES:END -->
