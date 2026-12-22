@@ -6,14 +6,16 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T08:58:10Z'
-updated_date: '2026-12-22T08:58:34Z'
+updated_date: '2026-12-22T10:23:13Z'
 field_updated_at:
   labels: '2026-12-22T08:58:34.877Z'
+  content: '2026-12-22T10:23:13.887Z'
 labels:
   - web-ui
   - a11y
 milestone: m-2
-dependencies: []
+dependencies:
+  - TASK-8
 references:
   - server/web/index.html
   - server/web/style.css

@@ -4,11 +4,15 @@ title: 'Web UI: виправити слабкий контраст кнопок'
 status: To Do
 assignee: []
 created_date: '2026-12-22T09:08:54Z'
+updated_date: '2026-12-22T10:22:23Z'
+field_updated_at:
+  content: '2026-12-22T10:22:23.933Z'
 labels:
   - web-ui
   - a11y
 milestone: m-2
-dependencies: []
+dependencies:
+  - TASK-15
 references:
   - server/web/style.css
   - server/pairing.go
