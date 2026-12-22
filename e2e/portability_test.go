@@ -179,7 +179,12 @@ func assertOnlyPortableFiles(t *testing.T, dir string) {
 		if err != nil {
 			return err
 		}
-		rels = append(rels, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		// The activity log appears only once there is something to record.
+		if rel == "data/flyclip.log" || rel == "data/flyclip.log.old" {
+			return nil
+		}
+		rels = append(rels, rel)
 		return nil
 	})
 	if err != nil {
