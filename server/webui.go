@@ -98,6 +98,10 @@ type webUITextView struct {
 	Subtitle              string
 	VersionLabel          string
 	NavLog                string
+	HelpButton            string
+	HelpTitle             string
+	HelpIntro             string
+	HelpClose             string
 	LANIPLabel            string
 	LANIPUnavailable      string
 	OtherIPsSummary       string
@@ -142,6 +146,120 @@ type webUITextView struct {
 	SecurityP3            string
 }
 
+// helpBlock is one headed part of the help. Fields are filled in this order on the page; empty ones
+// are left out. In helpContent the texts are locale keys, in webUIPageData they are translated.
+type helpBlock struct {
+	Title        string
+	Intro        string
+	Steps        []string // numbered list
+	Points       []string // bulleted list
+	FirewallPort int      // shows the command that opens this LAN port in the firewall
+	Note         string
+	Parts        []helpBlock // subsections, one heading level lower
+}
+
+// helpContent returns the structure of the help with locale keys instead of texts.
+func helpContent(lanPort int) []helpBlock {
+	return []helpBlock{
+		{
+			Title:  "ui.help_need_title",
+			Points: []string{"ui.help_need_pc", "ui.help_need_phone", "ui.help_need_network"},
+		},
+		{
+			Title: "ui.help_get_title",
+			Intro: "ui.help_get_intro",
+			Parts: []helpBlock{
+				{
+					Title: "ui.help_get_pc_title",
+					Steps: []string{"ui.help_get_pc_1", "ui.help_get_pc_2"},
+				},
+				{
+					Title: "ui.help_get_wifi_title",
+					Steps: []string{"ui.help_get_wifi_1", "ui.help_get_wifi_2", "ui.help_get_wifi_3"},
+					Note:  "ui.help_get_wifi_qr",
+				},
+			},
+		},
+		{
+			Title: "ui.help_import_title",
+			Steps: []string{"ui.help_import_1", "ui.help_import_2", "ui.help_import_3"},
+		},
+		{
+			Title: "ui.help_check_title",
+			Steps: []string{"ui.help_check_1", "ui.help_check_2", "ui.help_check_3"},
+			Note:  "ui.help_check_paste",
+		},
+		{
+			Title: "ui.help_token_title",
+			Intro: "ui.help_token_intro",
+			Steps: []string{"ui.help_token_1", "ui.help_token_2"},
+		},
+		{
+			Title: "ui.help_trouble_title",
+			Parts: []helpBlock{
+				{
+					Title:  "ui.help_nopc_title",
+					Intro:  "ui.help_nopc_intro",
+					Points: []string{"ui.help_nopc_1", "ui.help_nopc_2", "ui.help_nopc_3"},
+				},
+				{
+					Title: "ui.help_address_title",
+					Steps: []string{"ui.help_address_1", "ui.help_address_2", "ui.help_address_3"},
+					Note:  "ui.help_address_result",
+				},
+				{
+					Title:        "ui.help_firewall_title",
+					Steps:        []string{"ui.help_firewall_1", "ui.help_firewall_2", "ui.help_firewall_3"},
+					FirewallPort: lanPort,
+				},
+				{
+					Title:  "ui.help_pin_title",
+					Points: []string{"ui.help_pin_1", "ui.help_pin_2"},
+				},
+				{
+					Title:  "ui.help_networks_title",
+					Points: []string{"ui.help_networks_1", "ui.help_networks_2"},
+				},
+				{
+					Title:  "ui.help_stale_title",
+					Intro:  "ui.help_stale_intro",
+					Points: []string{"ui.help_stale_1", "ui.help_stale_2", "ui.help_stale_3"},
+				},
+			},
+		},
+	}
+}
+
+// translateHelp replaces the locale keys in blocks with texts in the given language.
+func (s *WebUIServer) translateHelp(langPref string, blocks []helpBlock) []helpBlock {
+	text := func(key string) string {
+		if key == "" {
+			return ""
+		}
+		return s.localizer.T(langPref, key)
+	}
+	texts := func(keys []string) []string {
+		out := make([]string, len(keys))
+		for i, key := range keys {
+			out[i] = text(key)
+		}
+		return out
+	}
+	out := make([]helpBlock, len(blocks))
+	for i, b := range blocks {
+		out[i] = helpBlock{
+			Title:        text(b.Title),
+			Intro:        text(b.Intro),
+			Steps:        texts(b.Steps),
+			Points:       texts(b.Points),
+			FirewallPort: b.FirewallPort,
+			Note:         text(b.Note),
+			Parts:        s.translateHelp(langPref, b.Parts),
+		}
+	}
+	return out
+}
+
 type webUIFormView struct {
 	LANPort       string
 	Token         string
@@ -167,6 +285,7 @@ type webUIPageData struct {
 	FlashMessage       string
 	FlashIsError       bool
 	T                  webUITextView
+	Help               []helpBlock
 	ClientMessagesJSON template.JS
 }
 
@@ -863,6 +982,10 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		Subtitle:              s.localizer.T(langPref, "ui.subtitle"),
 		VersionLabel:          s.localizer.T(langPref, "ui.version_label"),
 		NavLog:                s.localizer.T(langPref, "ui.nav_log"),
+		HelpButton:            s.localizer.T(langPref, "ui.help_button"),
+		HelpTitle:             s.localizer.T(langPref, "ui.help_title"),
+		HelpIntro:             s.localizer.T(langPref, "ui.help_intro"),
+		HelpClose:             s.localizer.T(langPref, "ui.help_close"),
 		LANIPLabel:            s.localizer.T(langPref, "ui.lan_ip_label"),
 		LANIPUnavailable:      s.localizer.T(langPref, "ui.lan_ip_unavailable"),
 		OtherIPsSummary:       s.localizer.Tf(langPref, "ui.other_ips_summary", len(otherIPs)),
@@ -926,6 +1049,7 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		FlashMessage:       flashMsg,
 		FlashIsError:       flashIsError,
 		T:                  tView,
+		Help:               s.translateHelp(langPref, helpContent(savedCfg.LANPort)),
 		ClientMessagesJSON: template.JS(jsPayload),
 	}
 

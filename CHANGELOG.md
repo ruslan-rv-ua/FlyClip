@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- A **Help** button at the top of the settings page. It opens step-by-step instructions, from getting the plugin onto the phone to checking the clipboard, and answers for when something does not work.
 - The settings page now warns, next to the plugin buttons, when the PC has no network address and `flyclip.lua` would come without one.
 
 ### Changed

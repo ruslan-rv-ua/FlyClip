@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	sandflyplugin "github.com/ruslan-rv-ua/FlyClip/sandfly-plugin"
 )
 
 func TestEmbeddedLocalesKeyCompleteness(t *testing.T) {
@@ -41,6 +43,103 @@ func TestEmbeddedLocalesKeyCompleteness(t *testing.T) {
 		for k := range dict {
 			if !slices.Contains(baseKeys, k) {
 				t.Errorf("locale %q has extra key %q not present in %q", info.Code, k, DefaultLocale)
+			}
+		}
+	}
+}
+
+// helpKeys returns every locale key used in blocks, in reading order.
+func helpKeys(blocks []helpBlock) []string {
+	var keys []string
+	for _, b := range blocks {
+		for _, key := range slices.Concat([]string{b.Title, b.Intro}, b.Steps, b.Points, []string{b.Note}) {
+			if key != "" {
+				keys = append(keys, key)
+			}
+		}
+		keys = append(keys, helpKeys(b.Parts)...)
+	}
+	return keys
+}
+
+func newEmbeddedLocalizer(t *testing.T) *Localizer {
+	t.Helper()
+	sub, err := fs.Sub(embeddedLocalesFS, localesSubDir)
+	if err != nil {
+		t.Fatalf("fs.Sub: %v", err)
+	}
+	loc, err := NewLocalizer(sub, "en")
+	if err != nil {
+		t.Fatalf("NewLocalizer: %v", err)
+	}
+	return loc
+}
+
+func TestHelpUsesEveryHelpText(t *testing.T) {
+	used := append(helpKeys(helpContent(8765)), "ui.help_button", "ui.help_title", "ui.help_intro", "ui.help_close")
+	var want []string
+	for _, key := range newEmbeddedLocalizer(t).Keys(DefaultLocale) {
+		if strings.HasPrefix(key, "ui.help_") {
+			want = append(want, key)
+		}
+	}
+	slices.Sort(used)
+	slices.Sort(want)
+	if !slices.Equal(used, want) {
+		t.Errorf("help keys on the page and in the locales differ:\n page    %q\n locales %q", used, want)
+	}
+}
+
+// The help tells the user what to press and what SandFly says, so its names must stay the same as
+// on the page, on the phone page and in the plugin.
+func TestHelpNamesMatchInterface(t *testing.T) {
+	loc := newEmbeddedLocalizer(t)
+	named := map[string][]string{
+		"ui.help_intro":          {"ui.help_trouble_title"},
+		"ui.help_get_pc_1":       {"ui.plugin_section", "ui.plugin_download_pc"},
+		"ui.help_get_wifi_1":     {"ui.plugin_wifi_start"},
+		"ui.help_get_wifi_2":     {"pairing.submit"},
+		"ui.help_get_wifi_qr":    {"pairing.submit"},
+		"ui.help_import_3":       {"plugin.manifest_cmd_send_title", "plugin.manifest_cmd_get_title", "plugin.manifest_cmd_paste_title"},
+		"ui.help_check_1":        {"plugin.manifest_cmd_send_title"},
+		"ui.help_check_3":        {"plugin.manifest_cmd_get_title"},
+		"ui.help_check_paste":    {"plugin.manifest_cmd_paste_title"},
+		"ui.help_token_1":        {"ui.settings_section", "ui.token_regenerate", "ui.save"},
+		"ui.help_address_1":      {"ui.settings_section", "ui.lan_ip_label", "ui.lan_port_label"},
+		"ui.help_address_2":      {"plugin.manifest_host_title", "plugin.manifest_port_title"},
+		"ui.help_address_result": {"pairing.closed_heading"},
+		"ui.help_pin_2":          {"ui.plugin_wifi_start"},
+		"ui.help_networks_2":     {"ui.plugin_ip_label"},
+	}
+	quote := map[string][2]string{"uk": {"«", "»"}, "en": {"“", "”"}}
+	spoken := map[string]map[string][]string{
+		"uk": {
+			"ui.help_check_1":    {"Надіслано на ПК"},
+			"ui.help_check_3":    {"Отримано з ПК"},
+			"ui.help_nopc_intro": {"Не вдалося підключитися до ПК", "Час очікування підключення до ПК вичерпано"},
+		},
+		"en": {
+			"ui.help_check_1":    {"Sent to PC"},
+			"ui.help_check_3":    {"Received from PC"},
+			"ui.help_nopc_intro": {"Could not connect to PC", "Connection to PC timed out"},
+		},
+	}
+	for lang, q := range quote {
+		for helpKey, names := range named {
+			for _, name := range names {
+				if want := q[0] + loc.T(lang, name) + q[1]; !strings.Contains(loc.T(lang, helpKey), want) {
+					t.Errorf("%s: %s must name %s", lang, helpKey, want)
+				}
+			}
+		}
+		for helpKey, phrases := range spoken[lang] {
+			for _, phrase := range phrases {
+				if !strings.Contains(loc.T(lang, helpKey), q[0]+phrase+q[1]) {
+					t.Errorf("%s: %s must quote %q", lang, helpKey, phrase)
+				}
+				if !strings.Contains(sandflyplugin.Template, "= '"+phrase+"'") {
+					t.Errorf("the plugin does not say %q", phrase)
+				}
 			}
 		}
 	}

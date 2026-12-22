@@ -719,6 +719,56 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 	}
 }
 
+func TestWebUIHelpDialogMarkup(t *testing.T) {
+	for _, tc := range []struct{ lang, button, title, closeText, start, pcWay, wifiWay, check, token, trouble, stale string }{
+		{"uk", "Довідка", "Довідка FlyClip", "Закрити", "Крок 1.", "Основний спосіб", "Без кабелю", "Крок 4.", "Крок 5.", "Якщо щось не працює", "Плагін не підключається"},
+		{"en", "Help", "FlyClip Help", "Close", "Step 1.", "Main way", "Without a cable", "Step 4.", "Step 5.", "If something does not work", "The plugin does not connect"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			ui, store := newTestWebUI(t, tc.lang, nil)
+			if _, err := store.Update(func(cfg *Config) error { cfg.LANPort = 9123; return nil }); err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			body := getWebUIPage(t, ui, "/")
+
+			// Without JavaScript the link leads to the help, which is rendered open in the page;
+			// the buttons that need app.js stay hidden until it runs.
+			assertInOrder(t, body,
+				`<div class="meta-bar">`,
+				`<a id="help-link" class="btn btn-secondary btn-compact" href="#help-dialog">`,
+				`<span>`+tc.button+`</span>`,
+				`<button type="button" id="help-btn" class="btn btn-secondary btn-compact" aria-haspopup="dialog" hidden>`,
+				`<span>`+tc.button+`</span>`,
+				`id="nav-log-link"`,
+				`<h2 id="security-heading">`,
+				`<dialog id="help-dialog" class="help-dialog" aria-labelledby="help-heading" aria-describedby="help-intro" open>`,
+				`<h2 id="help-heading">`+tc.title+`</h2>`,
+				`<button type="button" id="help-close-btn" class="btn btn-secondary btn-compact" aria-keyshortcuts="Escape" hidden>`+tc.closeText+`</button>`,
+				`<p id="help-intro">`,
+				`<h3>`+tc.start,
+				`<h4>`+tc.pcWay,
+				`<ol><li>`,
+				`<h4>`+tc.wifiWay,
+				`<h3>`+tc.check,
+				`<h3>`+tc.token,
+				`<h3>`+tc.trouble,
+				`<h4>`+tc.stale,
+				`</dialog>`,
+				`</main>`,
+			)
+
+			_, help, _ := strings.Cut(body, `<dialog id="help-dialog"`)
+			if strings.Contains(help, "ui.help_") {
+				t.Error("the help shows a locale key instead of its text")
+			}
+			// The firewall command must open the port that FlyClip really uses.
+			if n := strings.Count(help, `<span class="help-lan-port">9123</span>`); n != 2 {
+				t.Errorf("the firewall command has the saved LAN port %d times, want 2", n)
+			}
+		})
+	}
+}
+
 func TestWebUIPairingQRCode(t *testing.T) {
 	ui, store := newTestWebUI(t, "uk", nil)
 

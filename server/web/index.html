@@ -1,3 +1,10 @@
+{{define "help-body" -}}
+{{with .Intro}}<p>{{.}}</p>{{end}}
+{{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
+{{if .Points}}<ul>{{range .Points}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .FirewallPort}}<p><code class="value-code help-command">New-NetFirewallRule -DisplayName "FlyClip LAN (TCP <span class="help-lan-port">{{.FirewallPort}}</span>)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort <span class="help-lan-port">{{.FirewallPort}}</span> -Profile Private</code></p>{{end}}
+{{with .Note}}<p>{{.}}</p>{{end}}
+{{- end -}}
 <!doctype html>
 <html lang="{{.Lang}}">
 <head>
@@ -27,6 +34,23 @@
         </div>
       </div>
       <div class="meta-bar">
+        <!-- The link leads to the in-place help; app.js replaces it with the button when it can open the help as a modal dialog. -->
+        <a id="help-link" class="btn btn-secondary btn-compact" href="#help-dialog">
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
+            <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
+          </svg>
+          <span>{{.T.HelpButton}}</span>
+        </a>
+        <button type="button" id="help-btn" class="btn btn-secondary btn-compact" aria-haspopup="dialog" hidden>
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
+            <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
+          </svg>
+          <span>{{.T.HelpButton}}</span>
+        </button>
         <a id="nav-log-link" class="btn btn-secondary btn-compact" href="/log">
           <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -397,6 +421,29 @@
           </div>
         </section>
       </div>
+
+      <!--
+        The help is rendered open, so without JavaScript or <dialog> support it is a plain section
+        of the page. Otherwise app.js closes it and opens it as a modal from the help button.
+        The close button comes before the text: it gets the focus, and the text starts at the top.
+      -->
+      <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-heading" aria-describedby="help-intro" open>
+        <div class="help-head">
+          <h2 id="help-heading">{{.T.HelpTitle}}</h2>
+          <button type="button" id="help-close-btn" class="btn btn-secondary btn-compact" aria-keyshortcuts="Escape" hidden>{{.T.HelpClose}}</button>
+        </div>
+        <div class="help-body">
+          <p id="help-intro">{{.T.HelpIntro}}</p>
+          {{range .Help}}
+          <h3>{{.Title}}</h3>
+          {{template "help-body" .}}
+          {{range .Parts}}
+          <h4>{{.Title}}</h4>
+          {{template "help-body" .}}
+          {{end}}
+          {{end}}
+        </div>
+      </dialog>
     </main>
   </div>
 

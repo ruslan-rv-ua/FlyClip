@@ -1,13 +1,16 @@
 ---
 id: TASK-10
 title: Додати у Web UI кнопку «Довідка» з покроковими інструкціями в діалозі
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-21T17:44:13Z'
-updated_date: '2026-12-22T10:22:25Z'
+updated_date: '2026-12-22T11:44:38Z'
 field_updated_at:
+  status: '2026-12-22T11:42:36.596Z'
+  assignee: '2026-12-22T11:42:36.596Z'
   labels: '2026-12-21T17:56:47.707Z'
-  content: '2026-12-22T10:22:25.139Z'
+  content: '2026-12-22T11:44:38.116Z'
 labels:
   - web-ui
   - docs
@@ -27,6 +30,9 @@ ordinal: 9500
 workflow_history:
   - at: '2026-12-21T17:44:15Z'
     status: To Do
+  - at: '2026-12-22T11:42:36Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -57,6 +63,16 @@ Web UI має кілька розділів (стан, налаштування,
 - [ ] #1 Довідку перевірено з NVDA: діалог оголошується, кроки доступні навігацією за заголовками
 - [ ] #2 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без інструментів, тестів, CI чи збірки)
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. index.html: a Help button in the page header and a <dialog> with the help at the end of <main>. The dialog is rendered open, so without JavaScript or <dialog> support it is a plain section on the page, reached by a link in the header.
+2. app.js: when showModal is available, close the in-place help, swap the link for the button and open the help as a modal. The Close button comes first in the dialog and gets the focus. Opening the Wi-Fi transfer dialog closes the help first.
+3. webui.go: the help is a list of blocks built from locale keys; texts in uk.json and en.json. Button names are checked by a test against the names on the page, in the plugin and (by hand) in SandFly's own translation.
+4. style.css: a card in place, a scrollable window with a sticky header as a modal.
+5. Tests, CHANGELOG, browser check with test data (keyboard, both themes, narrow screen, transfer already active, log page), NVDA steps for the user.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
