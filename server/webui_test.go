@@ -827,7 +827,7 @@ func TestWebUIHelpDialogMarkup(t *testing.T) {
 				`<p id="help-intro">`,
 				`<h3>`+tc.start,
 				`<h4>`+tc.pcWay,
-				`<ol><li>`,
+				`<ol>`,
 				`<h4>`+tc.wifiWay,
 				`<h3>`+tc.check,
 				`<h3>`+tc.token,

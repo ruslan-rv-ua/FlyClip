@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="{{.Lang}}">
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.T.PageTitle}}</title>
+  <title>{{t "ui.log_page_title"}}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -20,10 +20,10 @@
         </div>
         <div class="brand-text">
           <div class="title-line">
-            <h1>{{.T.Heading}}</h1>
-            <span class="pill pill-version">{{.T.VersionLabel}} {{.Version}}</span>
+            <h1>{{t "ui.log_heading"}}</h1>
+            <span class="pill pill-version">{{t "ui.version_label"}} {{.Version}}</span>
           </div>
-          <p class="subtitle">{{.T.Subtitle}}</p>
+          <p class="subtitle">{{t "ui.log_subtitle"}}</p>
         </div>
       </div>
       <div class="meta-bar">
@@ -32,7 +32,7 @@
             <line x1="19" y1="12" x2="5" y2="12"></line>
             <polyline points="12 19 5 12 12 5"></polyline>
           </svg>
-          <span>{{.T.BackSettings}}</span>
+          <span>{{t "ui.log_back_settings"}}</span>
         </a>
       </div>
     </header>
@@ -53,10 +53,10 @@
                 <line x1="12" y1="19" x2="20" y2="19"></line>
               </svg>
             </span>
-            <h2 id="log-section-heading">{{.T.SectionHeading}}</h2>
+            <h2 id="log-section-heading">{{t "ui.log_section_heading"}}</h2>
           </div>
-          <span id="log-verbose-badge" class="pill {{if .VerboseEnabled}}pill-version{{end}}" data-label-on="{{.T.VerboseBadgeOn}}" data-label-off="{{.T.VerboseBadgeOff}}">
-            {{if .VerboseEnabled}}{{.T.VerboseBadgeOn}}{{else}}{{.T.VerboseBadgeOff}}{{end}}
+          <span id="log-verbose-badge" class="pill {{if .VerboseEnabled}}pill-version{{end}}" data-label-on="{{t "ui.log_verbose_badge_on"}}" data-label-off="{{t "ui.log_verbose_badge_off"}}">
+            {{if .VerboseEnabled}}{{t "ui.log_verbose_badge_on"}}{{else}}{{t "ui.log_verbose_badge_off"}}{{end}}
           </span>
         </div>
 
@@ -69,14 +69,14 @@
                 type="checkbox"
                 value="1"
                 {{if .ErrorsOnly}}checked{{end}}>
-              <label for="errors-only">{{.T.ErrorsOnly}}</label>
+              <label for="errors-only">{{t "ui.log_errors_only"}}</label>
             </div>
             <button type="submit" id="log-refresh-btn" class="btn btn-secondary btn-compact">
               <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10"></polyline>
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
               </svg>
-              <span>{{.T.Refresh}}</span>
+              <span>{{t "ui.log_refresh"}}</span>
             </button>
           </form>
 
@@ -87,7 +87,7 @@
               class="btn btn-secondary btn-compact"
               data-copy-from="log-output"
               data-copy-kind="log"
-              aria-label="{{.T.CopyAria}}"
+              aria-label="{{t "ui.log_copy_aria"}}"
               {{if not .HasEntries}}disabled{{end}}>
               <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="11" height="11" rx="2"></rect>
@@ -96,7 +96,7 @@
               <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
-              <span>{{.T.Copy}}</span>
+              <span>{{t "ui.log_copy"}}</span>
             </button>
 
             <form id="open-log-folder-form" method="post" action="/log/open-folder">
@@ -106,7 +106,7 @@
                 <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                 </svg>
-                <span>{{.T.OpenFolder}}</span>
+                <span>{{t "ui.log_open_folder"}}</span>
               </button>
             </form>
           </div>
@@ -121,7 +121,7 @@
     </main>
   </div>
 
-  <script id="i18n-data" type="application/json">{{.ClientMessagesJSON}}</script>
+  <script id="i18n-data" type="application/json">{{template "script-texts"}}</script>
   <script src="/static/app.js" type="module"></script>
 </body>
 </html>

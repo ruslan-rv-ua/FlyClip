@@ -1,16 +1,9 @@
-{{define "help-body" -}}
-{{with .Intro}}<p>{{.}}</p>{{end}}
-{{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
-{{if .Points}}<ul>{{range .Points}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{if .FirewallPort}}<p><code class="value-code help-command">New-NetFirewallRule -DisplayName "FlyClip LAN (TCP <span class="help-lan-port">{{.FirewallPort}}</span>)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort <span class="help-lan-port">{{.FirewallPort}}</span> -Profile Private</code></p>{{end}}
-{{with .Note}}<p>{{.}}</p>{{end}}
-{{- end -}}
 <!doctype html>
-<html lang="{{.Lang}}">
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.T.PageTitle}}</title>
+  <title>{{t "ui.page_title"}}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -27,10 +20,10 @@
         </div>
         <div class="brand-text">
           <div class="title-line">
-            <h1>{{.T.PageTitle}}</h1>
-            <span class="pill pill-version">{{.T.VersionLabel}} {{.Version}}</span>
+            <h1>{{t "ui.page_title"}}</h1>
+            <span class="pill pill-version">{{t "ui.version_label"}} {{.Version}}</span>
           </div>
-          <p class="subtitle">{{.T.Subtitle}}</p>
+          <p class="subtitle">{{t "ui.subtitle"}}</p>
         </div>
       </div>
       <div class="meta-bar">
@@ -41,7 +34,7 @@
             <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
             <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
           </svg>
-          <span>{{.T.HelpButton}}</span>
+          <span>{{t "ui.help_button"}}</span>
         </a>
         <button type="button" id="help-btn" class="btn btn-secondary btn-compact" aria-haspopup="dialog" hidden>
           <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -49,7 +42,7 @@
             <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4"></path>
             <line x1="12" y1="17.5" x2="12" y2="17.5"></line>
           </svg>
-          <span>{{.T.HelpButton}}</span>
+          <span>{{t "ui.help_button"}}</span>
         </button>
         <a id="nav-log-link" class="btn btn-secondary btn-compact" href="/log">
           <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -58,7 +51,7 @@
             <line x1="8" y1="13" x2="16" y2="13"></line>
             <line x1="8" y1="17" x2="13" y2="17"></line>
           </svg>
-          <span>{{.T.NavLog}}</span>
+          <span>{{t "ui.nav_log"}}</span>
         </a>
         <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
@@ -69,7 +62,7 @@
               <polyline points="16 17 21 12 16 7"></polyline>
               <line x1="21" y1="12" x2="9" y2="12"></line>
             </svg>
-            <span>{{.T.ExitButton}}</span>
+            <span>{{t "ui.exit_button"}}</span>
           </button>
         </form>
       </div>
@@ -99,10 +92,10 @@
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
             </span>
-            <h2 id="plugin-heading">{{.T.PluginSection}}</h2>
+            <h2 id="plugin-heading">{{t "ui.plugin_section"}}</h2>
           </div>
 
-          <p class="plugin-intro">{{.T.PluginIntro}}</p>
+          <p class="plugin-intro">{{t "ui.plugin_intro"}}</p>
 
           <!--
             The form key is the value of the transfer button, so it is only sent with that one: the
@@ -111,22 +104,22 @@
           <form id="plugin-form" method="get" action="/download/flyclip.lua" autocomplete="off">
             {{if gt (len .PluginIPOptions) 1}}
             <div class="field plugin-ip-field">
-              <label for="plugin-ip" class="field-label">{{.T.PluginIPLabel}}</label>
+              <label for="plugin-ip" class="field-label">{{t "ui.plugin_ip_label"}}</label>
               <select id="plugin-ip" name="ip" aria-describedby="plugin-ip-hint">
                 {{range .PluginIPOptions}}
                 <option value="{{.IP}}" {{if eq $.SelectedPluginIP .IP}}selected{{end}}>{{.Label}}</option>
                 {{end}}
               </select>
               <!-- Without JavaScript the other forms of the page learn about the choice only from this button. -->
-              <noscript><button type="submit" id="plugin-ip-btn" class="btn btn-secondary btn-compact" formaction="/#plugin-ip">{{.T.PluginIPChoose}}</button></noscript>
-              <p id="plugin-ip-hint" class="hint">{{.T.PluginIPHint}}</p>
+              <noscript><button type="submit" id="plugin-ip-btn" class="btn btn-secondary btn-compact" formaction="/#plugin-ip">{{t "ui.plugin_ip_choose"}}</button></noscript>
+              <p id="plugin-ip-hint" class="hint">{{t "ui.plugin_ip_hint"}}</p>
             </div>
             {{else}}
             <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
             {{end}}
 
             {{if not .SelectedPluginIP}}
-            <p id="plugin-no-ip-warning" class="warning plugin-no-ip-warning">{{.T.PluginNoIPWarning}}</p>
+            <p id="plugin-no-ip-warning" class="warning plugin-no-ip-warning">{{t "ui.plugin_no_ip_warning"}}</p>
             {{end}}
 
             <div class="plugin-actions">
@@ -136,7 +129,7 @@
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
-                <span>{{.T.PluginDownloadPC}}</span>
+                <span>{{t "ui.plugin_download_pc"}}</span>
               </button>
 
               <button type="submit" id="pairing-start-btn" class="btn btn-secondary" formmethod="post" formaction="/pairing/start" name="csrf_token" value="{{.CSRFToken}}" aria-describedby="{{if not .SelectedPluginIP}}plugin-no-ip-warning {{end}}plugin-token-note"{{if .Pairing.Active}} hidden{{end}}>
@@ -145,12 +138,12 @@
                   <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
                   <circle cx="12" cy="19.5" r="1"></circle>
                 </svg>
-                <span>{{.T.PluginWiFiStart}}</span>
+                <span>{{t "ui.plugin_wifi_start"}}</span>
               </button>
             </div>
           </form>
 
-          <p id="plugin-token-note" class="hint plugin-token-note">{{.T.PluginTokenNote}}</p>
+          <p id="plugin-token-note" class="hint plugin-token-note">{{t "ui.plugin_token_note"}}</p>
 
           <!--
             The Wi-Fi transfer is shown in a dialog that is open exactly while the transfer is active.
@@ -160,18 +153,18 @@
             code as the dialog description, so they are announced as soon as the dialog opens.
           -->
           <dialog id="pairing-dialog" class="pairing-dialog" aria-labelledby="pairing-active-heading" aria-describedby="pairing-steps pairing-dialog-desc" {{if .Pairing.Active}}open{{end}}>
-            <h3 id="pairing-active-heading">{{.T.PairingActiveHeading}}</h3>
+            <h3 id="pairing-active-heading">{{t "ui.pairing_active_heading"}}</h3>
 
-            <p id="pairing-steps" class="muted pairing-steps">{{.T.PairingActiveSteps}}</p>
+            <p id="pairing-steps" class="muted pairing-steps">{{t "ui.pairing_active_steps"}}</p>
             <p id="pairing-dialog-desc" hidden><span id="pairing-desc-url">{{if .Pairing.URL}}{{.Pairing.URL}}{{else}}{{.Pairing.URLUnavailable}}{{end}}</span> <span id="pairing-desc-pin">{{.Pairing.PINAria}}</span></p>
 
             <div class="pairing-main">
             <div class="pairing-grid">
               <div class="pairing-box">
-                <span id="pairing-url-label" class="field-label">{{.T.PairingURLLabel}}</span>
+                <span id="pairing-url-label" class="field-label">{{t "ui.pairing_url_label"}}</span>
                 <div id="pairing-url-row" class="pairing-value-row" {{if not .Pairing.URL}}hidden{{end}}>
                   <code id="pairing-url" class="value-code pairing-url" aria-labelledby="pairing-url-label">{{.Pairing.URL}}</code>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-url" data-copy-kind="url" aria-label="{{.T.PairingCopyURLAria}}">
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-url" data-copy-kind="url" aria-label="{{t "ui.pairing_copy_url_aria"}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -179,17 +172,17 @@
                     <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>{{.T.Copy}}</span>
+                    <span>{{t "ui.copy"}}</span>
                   </button>
                 </div>
                 <p id="pairing-url-unavailable" class="muted" {{if .Pairing.URL}}hidden{{end}}>{{.Pairing.URLUnavailable}}</p>
               </div>
 
               <div class="pairing-box">
-                <span id="pairing-pin-label" class="field-label">{{.T.PairingPINLabel}}</span>
+                <span id="pairing-pin-label" class="field-label">{{t "ui.pairing_pin_label"}}</span>
                 <div class="pairing-value-row">
                   <code id="pairing-pin" class="value-code pairing-pin" aria-label="{{.Pairing.PINAria}}">{{.Pairing.PIN}}</code>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{.T.PairingCopyPINAria}}">
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="pairing-pin" data-copy-kind="pin" aria-label="{{t "ui.pairing_copy_pin_aria"}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -197,7 +190,7 @@
                     <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>{{.T.Copy}}</span>
+                    <span>{{t "ui.copy"}}</span>
                   </button>
                 </div>
               </div>
@@ -209,13 +202,13 @@
                 black on white (see qr_svg.go) and is hidden while there is no LAN IP to put in it.
               -->
               <div id="pairing-qr-box" class="pairing-qr-box" {{if not .Pairing.QRImageURL}}hidden{{end}}>
-                <img id="pairing-qr" class="pairing-qr" {{if .Pairing.QRImageURL}}src="{{.Pairing.QRImageURL}}"{{end}} alt="{{.T.PairingQRAlt}}" width="176" height="176">
+                <img id="pairing-qr" class="pairing-qr" {{if .Pairing.QRImageURL}}src="{{.Pairing.QRImageURL}}"{{end}} alt="{{t "ui.pairing_qr_alt"}}" width="176" height="176">
               </div>
             </div>
 
             <div class="pairing-meta">
-              <span>{{.T.PairingRemainingLabel}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
-              <span>{{.T.PairingAttemptsLabel}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
+              <span>{{t "ui.pairing_remaining_label"}}: <strong id="pairing-remaining">{{.Pairing.RemainingFormatted}}</strong></span>
+              <span>{{t "ui.pairing_attempts_label"}}: <strong id="pairing-attempts">{{.Pairing.AttemptsRemaining}}</strong></span>
             </div>
 
             <!-- While the modal dialog is open the rest of the page is inert, so messages go here. -->
@@ -230,7 +223,7 @@
                     <line x1="18" y1="6" x2="6" y2="18"></line>
                     <line x1="6" y1="6" x2="18" y2="18"></line>
                   </svg>
-                  <span>{{.T.PluginWiFiCancel}}</span>
+                  <span>{{t "ui.plugin_wifi_cancel"}}</span>
                 </button>
               </form>
             </div>
@@ -245,16 +238,16 @@
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
             </span>
-            <h2 id="settings-heading">{{.T.SettingsSection}}</h2>
+            <h2 id="settings-heading">{{t "ui.settings_section"}}</h2>
           </div>
 
           <div class="lan-address">
             <div class="field">
-              <span id="lan-ip-label" class="field-label">{{.T.LANIPLabel}}</span>
+              <span id="lan-ip-label" class="field-label">{{t "ui.lan_ip_label"}}</span>
               {{if .Network.PrimaryIP}}
               <div class="ip-hero">
                 <code id="primary-ip" class="value-code value-code-hero" aria-labelledby="lan-ip-label">{{.Network.PrimaryIP}}</code>
-                <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.Network.PrimaryIP}}" data-copy-kind="ip" aria-label="{{.T.CopyIPAria}}">
+                <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.Network.PrimaryIP}}" data-copy-kind="ip" aria-label="{{t "ui.copy_ip_aria"}}">
                   <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -262,29 +255,29 @@
                   <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="20 6 9 17 4 12"></polyline>
                   </svg>
-                  <span>{{.T.Copy}}</span>
+                  <span>{{t "ui.copy"}}</span>
                 </button>
               </div>
               {{else}}
-              <p class="muted">{{.T.LANIPUnavailable}}</p>
+              <p class="muted">{{t "ui.lan_ip_unavailable"}}</p>
               {{end}}
             </div>
 
-            {{if .OtherIPs}}
+            {{if .Network.Others}}
             <details class="sub-details">
               <summary>
-                <span>{{.T.OtherIPsSummary}}</span>
+                <span>{{t "ui.other_ips_summary" (len .Network.Others)}}</span>
                 <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </summary>
               <ul class="ip-list">
-                {{range .OtherIPs}}
+                {{range .Network.Others}}
                 <li class="ip-item">
                   <span class="ip-adapter">{{.Name}}</span>
                   <div class="ip-item-actions">
                     <code class="value-code">{{.IP}}</code>
-                    <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.IP}}" data-copy-kind="ip" aria-label="{{.CopyAria}}">
+                    <button type="button" class="btn btn-secondary btn-compact" data-copy-text="{{.IP}}" data-copy-kind="ip" aria-label="{{t "ui.copy_other_ip_aria" .Name}}">
                       <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -292,7 +285,7 @@
                       <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="20 6 9 17 4 12"></polyline>
                       </svg>
-                      <span>{{$.T.Copy}}</span>
+                      <span>{{t "ui.copy"}}</span>
                     </button>
                   </div>
                 </li>
@@ -315,11 +308,11 @@
             <input type="hidden" name="was_confirm_exit" value="{{if .Saved.ConfirmExit}}1{{end}}">
             <input type="hidden" name="was_verbose_log" value="{{if .Saved.VerboseLog}}1{{end}}">
             <!-- Enter in a field presses the first submit button of the form. Without this one it would be the token button. -->
-            <button type="submit" id="settings-default-btn" hidden>{{.T.Save}}</button>
+            <button type="submit" id="settings-default-btn" hidden>{{t "ui.save"}}</button>
 
             <div class="field-pair">
               <div class="field">
-                <label for="lan-port" class="field-label">{{.T.LANPortLabel}}</label>
+                <label for="lan-port" class="field-label">{{t "ui.lan_port_label"}}</label>
                 <div class="field-row">
                   <input
                     id="lan-port"
@@ -331,7 +324,7 @@
                     required
                     value="{{.Form.LANPort}}"
                     aria-describedby="lan-port-error lan-port-hint"{{if eq .ErrorField "lan_port"}} aria-invalid="true" autofocus{{end}}>
-                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="lan-port" data-copy-kind="port" aria-label="{{.T.CopyPortAria}}">
+                  <button type="button" class="btn btn-secondary btn-compact" data-copy-from="lan-port" data-copy-kind="port" aria-label="{{t "ui.copy_port_aria"}}">
                     <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -339,17 +332,17 @@
                     <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>{{.T.Copy}}</span>
+                    <span>{{t "ui.copy"}}</span>
                   </button>
                 </div>
                 <p id="lan-port-error" class="field-error"{{if eq .ErrorField "lan_port"}}>{{.FlashMessage}}{{else}} hidden>{{end}}</p>
-                <p id="lan-port-hint" class="hint">{{.T.LANPortHint}}</p>
+                <p id="lan-port-hint" class="hint">{{t "ui.lan_port_hint"}}</p>
               </div>
 
               <div class="field">
-                <label for="language" class="field-label">{{.T.LanguageLabel}}</label>
+                <label for="language" class="field-label">{{t "ui.language_label"}}</label>
                 <select id="language" name="language">
-                  <option value="" {{if eq .Form.Language ""}}selected{{end}}>{{.T.LanguageAutoOption}}</option>
+                  <option value="" {{if eq .Form.Language ""}}selected{{end}}>{{t "ui.language_auto" .SystemLanguage}}</option>
                   {{range .Languages}}
                   <option value="{{.Code}}" {{if eq $.Form.Language .Code}}selected{{end}}>{{.Name}}</option>
                   {{end}}
@@ -358,7 +351,7 @@
             </div>
 
             <div class="field">
-              <label for="token" class="field-label">{{.T.TokenLabel}}</label>
+              <label for="token" class="field-label">{{t "ui.token_label"}}</label>
               <div class="field-row">
                 <input
                   id="token"
@@ -370,7 +363,7 @@
                   required
                   value="{{.Form.Token}}"
                   aria-describedby="token-error token-hint token-warning-region"{{if eq .ErrorField "token"}} aria-invalid="true" autofocus{{end}}>
-                <button type="button" class="btn btn-secondary btn-compact" data-copy-from="token" data-copy-kind="token" aria-label="{{.T.CopyTokenAria}}">
+                <button type="button" class="btn btn-secondary btn-compact" data-copy-from="token" data-copy-kind="token" aria-label="{{t "ui.copy_token_aria"}}">
                   <svg class="btn-icon icon-copy" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="11" height="11" rx="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -378,21 +371,21 @@
                   <svg class="btn-icon icon-check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="20 6 9 17 4 12"></polyline>
                   </svg>
-                  <span>{{.T.Copy}}</span>
+                  <span>{{t "ui.copy"}}</span>
                 </button>
                 <button type="submit" id="regenerate-token-btn" class="btn btn-secondary btn-compact" formaction="/token/preview" formnovalidate>
                   <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="23 4 23 10 17 10"></polyline>
                     <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                   </svg>
-                  <span>{{.T.TokenRegenerate}}</span>
+                  <span>{{t "ui.token_regenerate"}}</span>
                 </button>
               </div>
               <p id="token-error" class="field-error"{{if eq .ErrorField "token"}}>{{.FlashMessage}}{{else}} hidden>{{end}}</p>
-              <p id="token-hint" class="hint">{{.T.TokenHint}}</p>
+              <p id="token-hint" class="hint">{{t "ui.token_hint"}}</p>
               <div id="token-warning-region" class="warning-region" aria-live="polite" aria-atomic="true">
                 {{- if .ShortToken -}}
-                <p class="warning">{{.T.TokenShortWarning}}</p>
+                <p class="warning">{{t "ui.token_short_warning"}}</p>
                 {{- end -}}
               </div>
             </div>
@@ -407,9 +400,9 @@
                     value="1"
                     aria-describedby="start-with-windows-hint"
                     {{if .Form.StartWithWindows}}checked{{end}}>
-                  <label for="start-with-windows">{{.T.StartWithWindowsLabel}}</label>
+                  <label for="start-with-windows">{{t "ui.start_with_windows_label"}}</label>
                 </div>
-                <p id="start-with-windows-hint" class="hint checkbox-hint">{{.T.StartWithWindowsHint}}</p>
+                <p id="start-with-windows-hint" class="hint checkbox-hint">{{t "ui.start_with_windows_hint"}}</p>
               </div>
 
               <div class="checkbox-card">
@@ -419,7 +412,7 @@
                   type="checkbox"
                   value="1"
                   {{if .Form.OpenUIOnStart}}checked{{end}}>
-                <label for="open-ui-on-start">{{.T.OpenUIOnStartLabel}}</label>
+                <label for="open-ui-on-start">{{t "ui.open_ui_on_start_label"}}</label>
               </div>
 
               <div class="checkbox-option">
@@ -431,9 +424,9 @@
                     value="1"
                     aria-describedby="confirm-exit-hint"
                     {{if .Form.ConfirmExit}}checked{{end}}>
-                  <label for="confirm-exit">{{.T.ConfirmExitLabel}}</label>
+                  <label for="confirm-exit">{{t "ui.confirm_exit_label"}}</label>
                 </div>
-                <p id="confirm-exit-hint" class="hint checkbox-hint">{{.T.ConfirmExitHint}}</p>
+                <p id="confirm-exit-hint" class="hint checkbox-hint">{{t "ui.confirm_exit_hint"}}</p>
               </div>
 
               <div class="checkbox-option">
@@ -445,9 +438,9 @@
                     value="1"
                     aria-describedby="verbose-log-hint"
                     {{if .Form.VerboseLog}}checked{{end}}>
-                  <label for="verbose-log">{{.T.VerboseLogLabel}}</label>
+                  <label for="verbose-log">{{t "ui.verbose_log_label"}}</label>
                 </div>
-                <p id="verbose-log-hint" class="hint checkbox-hint">{{.T.VerboseLogHint}}</p>
+                <p id="verbose-log-hint" class="hint checkbox-hint">{{t "ui.verbose_log_hint"}}</p>
               </div>
             </div>
 
@@ -456,7 +449,7 @@
                 <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="20 6 9 17 4 12"></polyline>
                 </svg>
-                <span>{{.T.Save}}</span>
+                <span>{{t "ui.save"}}</span>
               </button>
             </div>
           </form>
@@ -469,12 +462,12 @@
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
             </span>
-            <h2 id="security-heading">{{.T.SecuritySection}}</h2>
+            <h2 id="security-heading">{{t "ui.security_section"}}</h2>
           </div>
           <div class="security-body">
-            <p>{{.T.SecurityP1}}</p>
-            <p>{{.T.SecurityP2}}</p>
-            <p>{{.T.SecurityP3}}</p>
+            <p>{{t "ui.security_p1"}}</p>
+            <p>{{t "ui.security_p2"}}</p>
+            <p>{{t "ui.security_p3"}}</p>
           </div>
         </section>
       </div>
@@ -486,19 +479,90 @@
       -->
       <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-heading" aria-describedby="help-intro" open>
         <div class="help-head">
-          <h2 id="help-heading">{{.T.HelpTitle}}</h2>
-          <button type="button" id="help-close-btn" class="btn btn-secondary btn-compact" aria-keyshortcuts="Escape" hidden>{{.T.HelpClose}}</button>
+          <h2 id="help-heading">{{t "ui.help_title"}}</h2>
+          <button type="button" id="help-close-btn" class="btn btn-secondary btn-compact" aria-keyshortcuts="Escape" hidden>{{t "ui.help_close"}}</button>
         </div>
         <div class="help-body">
-          <p id="help-intro">{{.T.HelpIntro}}</p>
-          {{range .Help}}
-          <h3>{{.Title}}</h3>
-          {{template "help-body" .}}
-          {{range .Parts}}
-          <h4>{{.Title}}</h4>
-          {{template "help-body" .}}
-          {{end}}
-          {{end}}
+          <p id="help-intro">{{t "ui.help_intro"}}</p>
+          <h3>{{t "ui.help_need_title"}}</h3>
+          <ul>
+            <li>{{t "ui.help_need_pc"}}</li>
+            <li>{{t "ui.help_need_phone"}}</li>
+            <li>{{t "ui.help_need_network"}}</li>
+          </ul>
+          <h3>{{t "ui.help_get_title"}}</h3>
+          <p>{{t "ui.help_get_intro"}}</p>
+          <h4>{{t "ui.help_get_pc_title"}}</h4>
+          <ol>
+            <li>{{t "ui.help_get_pc_1"}}</li>
+            <li>{{t "ui.help_get_pc_2"}}</li>
+          </ol>
+          <h4>{{t "ui.help_get_wifi_title"}}</h4>
+          <p>{{t "ui.help_get_wifi_intro"}}</p>
+          <ol>
+            <li>{{t "ui.help_get_wifi_1"}}</li>
+            <li>{{t "ui.help_get_wifi_2"}}</li>
+            <li>{{t "ui.help_get_wifi_3"}}</li>
+          </ol>
+          <p>{{t "ui.help_get_wifi_qr"}}</p>
+          <h3>{{t "ui.help_import_title"}}</h3>
+          <ol>
+            <li>{{t "ui.help_import_1"}}</li>
+            <li>{{t "ui.help_import_2"}}</li>
+            <li>{{t "ui.help_import_3"}}</li>
+          </ol>
+          <h3>{{t "ui.help_check_title"}}</h3>
+          <ol>
+            <li>{{t "ui.help_check_1"}}</li>
+            <li>{{t "ui.help_check_2"}}</li>
+            <li>{{t "ui.help_check_3"}}</li>
+          </ol>
+          <p>{{t "ui.help_check_paste"}}</p>
+          <h3>{{t "ui.help_token_title"}}</h3>
+          <p>{{t "ui.help_token_intro"}}</p>
+          <ol>
+            <li>{{t "ui.help_token_1"}}</li>
+            <li>{{t "ui.help_token_2"}}</li>
+          </ol>
+          <h3>{{t "ui.help_trouble_title"}}</h3>
+          <h4>{{t "ui.help_nopc_title"}}</h4>
+          <p>{{t "ui.help_nopc_intro"}}</p>
+          <ul>
+            <li>{{t "ui.help_nopc_1"}}</li>
+            <li>{{t "ui.help_nopc_2"}}</li>
+            <li>{{t "ui.help_nopc_3"}}</li>
+          </ul>
+          <h4>{{t "ui.help_address_title"}}</h4>
+          <ol>
+            <li>{{t "ui.help_address_1"}}</li>
+            <li>{{t "ui.help_address_2"}}</li>
+            <li>{{t "ui.help_address_3"}}</li>
+          </ol>
+          <p>{{t "ui.help_address_result"}}</p>
+          <h4>{{t "ui.help_firewall_title"}}</h4>
+          <ol>
+            <li>{{t "ui.help_firewall_1"}}</li>
+            <li>{{t "ui.help_firewall_2"}}</li>
+            <li>{{t "ui.help_firewall_3"}}</li>
+          </ol>
+          <p><code class="value-code help-command">New-NetFirewallRule -DisplayName "FlyClip LAN (TCP <span class="help-lan-port">{{.SavedLANPort}}</span>)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort <span class="help-lan-port">{{.SavedLANPort}}</span> -Profile Private</code></p>
+          <h4>{{t "ui.help_pin_title"}}</h4>
+          <ul>
+            <li>{{t "ui.help_pin_1"}}</li>
+            <li>{{t "ui.help_pin_2"}}</li>
+          </ul>
+          <h4>{{t "ui.help_networks_title"}}</h4>
+          <ul>
+            <li>{{t "ui.help_networks_1"}}</li>
+            <li>{{t "ui.help_networks_2"}}</li>
+          </ul>
+          <h4>{{t "ui.help_stale_title"}}</h4>
+          <p>{{t "ui.help_stale_intro"}}</p>
+          <ul>
+            <li>{{t "ui.help_stale_1"}}</li>
+            <li>{{t "ui.help_stale_2"}}</li>
+            <li>{{t "ui.help_stale_3"}}</li>
+          </ul>
         </div>
       </dialog>
 
@@ -508,20 +572,20 @@
         the focus and a repeated Enter cannot close FlyClip.
       -->
       <dialog id="exit-dialog" class="exit-dialog" role="alertdialog" aria-labelledby="exit-dialog-heading" aria-describedby="exit-dialog-text">
-        <h2 id="exit-dialog-heading">{{.T.ExitConfirmTitle}}</h2>
-        <p id="exit-dialog-text">{{.T.ExitWarning}}</p>
+        <h2 id="exit-dialog-heading">{{t "ui.exit_confirm_title"}}</h2>
+        <p id="exit-dialog-text">{{t "ui.exit_warning"}}</p>
         <form id="exit-confirm-form" method="post" action="/exit" class="exit-actions">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="ip" value="{{.SelectedPluginIP}}">
           <input type="hidden" name="confirmed" value="1">
-          <button type="button" id="exit-cancel-btn" class="btn btn-secondary" aria-keyshortcuts="Escape">{{.T.ExitCancel}}</button>
-          <button type="submit" id="exit-confirm-btn" class="btn btn-danger">{{.T.ExitButton}}</button>
+          <button type="button" id="exit-cancel-btn" class="btn btn-secondary" aria-keyshortcuts="Escape">{{t "ui.exit_cancel"}}</button>
+          <button type="submit" id="exit-confirm-btn" class="btn btn-danger">{{t "ui.exit_button"}}</button>
         </form>
       </dialog>
     </main>
   </div>
 
-  <script id="i18n-data" type="application/json">{{.ClientMessagesJSON}}</script>
+  <script id="i18n-data" type="application/json">{{template "script-texts"}}</script>
   <script src="/static/app.js" type="module"></script>
 </body>
 </html>

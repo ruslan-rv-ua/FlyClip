@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"html/template"
 	"math/big"
 	"net"
 	"net/http"
@@ -75,8 +74,8 @@ type PairingService struct {
 	now           func() time.Time
 	generatePIN   func() (string, error)
 
-	formTmpl   *template.Template
-	closedTmpl *template.Template
+	formPage   *page
+	closedPage *page
 
 	mu           sync.Mutex
 	active       bool
@@ -87,32 +86,23 @@ type PairingService struct {
 	lastOutcome  PairingOutcome
 }
 
+// pairingFormPageData fills the page with the field for the code.
 type pairingFormPageData struct {
-	Lang         string
-	PageTitle    string
-	Heading      string
-	Intro        string
-	PINLabel     string
-	PINHint      string
-	PINValue     string
-	SubmitLabel  string
-	TokenNote    string
-	ErrorMessage string
+	PIN               string // already in the field, "" for an empty one
+	AttemptsRemaining int    // after a wrong code, 0 if none was entered
 }
 
+// pairingClosedPageData fills the page that says that there is no transfer.
 type pairingClosedPageData struct {
-	Lang      string
-	PageTitle string
-	Heading   string
-	Body      string
+	Locked bool // closed because of wrong codes
 }
 
-var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctype html>
-<html lang="{{.Lang}}">
+const pairingFormHTML = `<!doctype html>
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.PageTitle}}</title>
+  <title>{{t "pairing.page_title"}}</title>
   <style>
     :root { color-scheme: light dark; --bg:#f4f7fb; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; --accent:#2563eb; --btn-bg:#2563eb; --btn-text:#ffffff; --err-bg:#fef2f2; --err-border:#dc2626; --err-text:#991b1b; }
     @media (prefers-color-scheme: dark) {
@@ -134,13 +124,13 @@ var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctyp
 </head>
 <body>
   <main>
-    <h1>{{.Heading}}</h1>
-    <p>{{.Intro}}</p>
-    {{- if .ErrorMessage}}
-    <p class="alert" role="alert">{{.ErrorMessage}}</p>
+    <h1>{{t "pairing.heading"}}</h1>
+    <p>{{t "pairing.intro"}}</p>
+    {{- if .AttemptsRemaining}}
+    <p class="alert" role="alert">{{t "pairing.err_invalid_pin" .AttemptsRemaining}}</p>
     {{- end}}
     <form method="post" action="/download/flyclip.lua">
-      <label for="pin">{{.PINLabel}}</label>
+      <label for="pin">{{t "pairing.pin_label"}}</label>
       <input
         id="pin"
         name="pin"
@@ -148,28 +138,28 @@ var pairingFormHTML = template.Must(template.New("pairing-form").Parse(`<!doctyp
         inputmode="numeric"
         pattern="[0-9]{4}"
         maxlength="4"
-        {{- if .PINValue}}
-        value="{{.PINValue}}"
+        {{- if .PIN}}
+        value="{{.PIN}}"
         {{- end}}
         autocomplete="one-time-code"
         required
         autofocus
         aria-describedby="pin-hint">
-      <p id="pin-hint" class="hint">{{.PINHint}}</p>
-      <button type="submit" aria-describedby="pairing-token-note">{{.SubmitLabel}}</button>
-      <p id="pairing-token-note" class="note">{{.TokenNote}}</p>
+      <p id="pin-hint" class="hint">{{if .PIN}}{{t "pairing.pin_hint_prefilled"}}{{else}}{{t "pairing.pin_hint"}}{{end}}</p>
+      <button type="submit" aria-describedby="pairing-token-note">{{t "pairing.submit"}}</button>
+      <p id="pairing-token-note" class="note">{{t "pairing.token_note"}}</p>
     </form>
   </main>
 </body>
 </html>
-`))
+`
 
-var pairingClosedHTML = template.Must(template.New("pairing-closed").Parse(`<!doctype html>
-<html lang="{{.Lang}}">
+const pairingClosedHTML = `<!doctype html>
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.PageTitle}}</title>
+  <title>{{t "pairing.closed_title"}}</title>
   <style>
     :root { color-scheme: light dark; --bg:#f4f7fb; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; }
     @media (prefers-color-scheme: dark) {
@@ -184,12 +174,12 @@ var pairingClosedHTML = template.Must(template.New("pairing-closed").Parse(`<!do
 </head>
 <body>
   <main>
-    <h1>{{.Heading}}</h1>
-    <p>{{.Body}}</p>
+    <h1>{{t "pairing.closed_heading"}}</h1>
+    <p>{{if .Locked}}{{t "pairing.locked_body"}}{{else}}{{t "pairing.closed_body"}}{{end}}</p>
   </main>
 </body>
 </html>
-`))
+`
 
 // NewPairingService constructs a PairingService with safe defaults (5 min TTL, 3 attempts, crypto/rand PIN).
 func NewPairingService(cfg PairingConfig) (*PairingService, error) {
@@ -221,6 +211,15 @@ func NewPairingService(cfg PairingConfig) (*PairingService, error) {
 		genPIN = generatePairingPIN
 	}
 
+	formPage, err := newPage(cfg.Localizer, pairingFormHTML)
+	if err != nil {
+		return nil, fmt.Errorf("parse the phone page with the form: %w", err)
+	}
+	closedPage, err := newPage(cfg.Localizer, pairingClosedHTML)
+	if err != nil {
+		return nil, fmt.Errorf("parse the phone page without a transfer: %w", err)
+	}
+
 	return &PairingService{
 		store:         cfg.Store,
 		localizer:     cfg.Localizer,
@@ -230,8 +229,8 @@ func NewPairingService(cfg PairingConfig) (*PairingService, error) {
 		maxAttempts:   maxAttempts,
 		now:           nowFn,
 		generatePIN:   genPIN,
-		formTmpl:      pairingFormHTML,
-		closedTmpl:    pairingClosedHTML,
+		formPage:      formPage,
+		closedPage:    closedPage,
 	}, nil
 }
 
@@ -412,7 +411,7 @@ func (s *PairingService) Handler() http.Handler {
 			if routeName != "/favicon.ico" {
 				s.logger.Warnf("pairing: client=%s HTTP %s %s rejected (session inactive)", clientAddr, r.Method, routeName)
 			}
-			s.renderClosedPage(w, r, lang, "pairing.closed_body")
+			s.renderClosedPage(w, lang, false)
 			return
 		}
 
@@ -440,7 +439,7 @@ func (s *PairingService) Handler() http.Handler {
 			} else {
 				s.logger.Infof("pairing: client=%s opened Wi-Fi PIN form", clientAddr)
 			}
-			s.renderPrefilledFormPage(w, r, lang, prefill)
+			s.formPage.write(w, s.logger, lang, http.StatusOK, pairingFormPageData{PIN: prefill})
 
 		case "/download/flyclip.lua":
 			if r.Method != http.MethodPost {
@@ -464,14 +463,14 @@ func (s *PairingService) handleDownloadPost(w http.ResponseWriter, r *http.Reque
 		// Still count malformed submissions against the 3-attempt limit to prevent bypass.
 		res := s.VerifyAndConsume("")
 		s.logFailedPIN(clientAddr, res, true)
-		s.respondFailedPIN(w, r, lang, res)
+		s.respondFailedPIN(w, lang, res)
 		return
 	}
 
 	res := s.VerifyAndConsume(r.FormValue("pin"))
 	if !res.OK {
 		s.logFailedPIN(clientAddr, res, false)
-		s.respondFailedPIN(w, r, lang, res)
+		s.respondFailedPIN(w, lang, res)
 		return
 	}
 
@@ -518,67 +517,20 @@ func safePairingRoute(path string) string {
 	}
 }
 
-func (s *PairingService) respondFailedPIN(w http.ResponseWriter, r *http.Request, lang string, res pairingVerifyResult) {
+func (s *PairingService) respondFailedPIN(w http.ResponseWriter, lang string, res pairingVerifyResult) {
 	if res.Locked {
-		s.renderClosedPage(w, r, lang, "pairing.locked_body")
+		s.renderClosedPage(w, lang, true)
 		return
 	}
 	if res.Closed {
-		s.renderClosedPage(w, r, lang, "pairing.closed_body")
+		s.renderClosedPage(w, lang, false)
 		return
 	}
-	errMsg := s.localizer.Tf(lang, "pairing.err_invalid_pin", res.AttemptsRemaining)
-	s.renderFormPage(w, r, http.StatusUnauthorized, lang, errMsg)
+	s.formPage.write(w, s.logger, lang, http.StatusUnauthorized, pairingFormPageData{AttemptsRemaining: res.AttemptsRemaining})
 }
 
-func (s *PairingService) renderFormPage(w http.ResponseWriter, r *http.Request, statusCode int, lang, errMsg string) {
-	s.renderForm(w, r, statusCode, lang, errMsg, "")
-}
-
-// renderPrefilledFormPage renders the PIN form with pin already in the field (opened from the QR
-// code), or the empty form when pin is "". Focus stays on the PIN field either way.
-func (s *PairingService) renderPrefilledFormPage(w http.ResponseWriter, r *http.Request, lang, pin string) {
-	s.renderForm(w, r, http.StatusOK, lang, "", pin)
-}
-
-func (s *PairingService) renderForm(w http.ResponseWriter, r *http.Request, statusCode int, lang, errMsg, prefillPIN string) {
-	hintKey := "pairing.pin_hint"
-	if prefillPIN != "" {
-		hintKey = "pairing.pin_hint_prefilled"
-	}
-	data := pairingFormPageData{
-		Lang:         lang,
-		PageTitle:    s.localizer.T(lang, "pairing.page_title"),
-		Heading:      s.localizer.T(lang, "pairing.heading"),
-		Intro:        s.localizer.T(lang, "pairing.intro"),
-		PINLabel:     s.localizer.T(lang, "pairing.pin_label"),
-		PINHint:      s.localizer.T(lang, hintKey),
-		PINValue:     prefillPIN,
-		SubmitLabel:  s.localizer.T(lang, "pairing.submit"),
-		TokenNote:    s.localizer.T(lang, "pairing.token_note"),
-		ErrorMessage: errMsg,
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(statusCode)
-	if r.Method == http.MethodHead {
-		return
-	}
-	_ = s.formTmpl.Execute(w, data)
-}
-
-func (s *PairingService) renderClosedPage(w http.ResponseWriter, r *http.Request, lang, bodyKey string) {
-	data := pairingClosedPageData{
-		Lang:      lang,
-		PageTitle: s.localizer.T(lang, "pairing.closed_title"),
-		Heading:   s.localizer.T(lang, "pairing.closed_heading"),
-		Body:      s.localizer.T(lang, bodyKey),
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
-	if r.Method == http.MethodHead {
-		return
-	}
-	_ = s.closedTmpl.Execute(w, data)
+func (s *PairingService) renderClosedPage(w http.ResponseWriter, lang string, locked bool) {
+	s.closedPage.write(w, s.logger, lang, http.StatusForbidden, pairingClosedPageData{Locked: locked})
 }
 
 // writePluginAttachment writes a personalized flyclip.lua file as a non-cacheable binary attachment

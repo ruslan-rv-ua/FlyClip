@@ -62,18 +62,12 @@ type WebUIServer struct {
 	csrfToken     string
 	actions       map[string]action // by the path of their POST requests
 	messages      pageMessages
-	tmpl          *template.Template
-	logTmpl       *template.Template
-	exitTmpl      *template.Template
+	indexPage     *page
+	logPage       *page
+	exitPage      *page
 	mux           *http.ServeMux
 	httpServer    *http.Server
 	addr          string
-}
-
-type otherIPView struct {
-	Name     string
-	IP       string
-	CopyAria string
 }
 
 type pluginIPOption struct {
@@ -95,183 +89,6 @@ type pairingView struct {
 	AttemptsRemaining  int
 }
 
-type webUITextView struct {
-	PageTitle             string
-	Subtitle              string
-	VersionLabel          string
-	NavLog                string
-	HelpButton            string
-	HelpTitle             string
-	HelpIntro             string
-	HelpClose             string
-	LANIPLabel            string
-	LANIPUnavailable      string
-	OtherIPsSummary       string
-	Copy                  string
-	CopyIPAria            string
-	CopyPortAria          string
-	CopyTokenAria         string
-	SettingsSection       string
-	LANPortLabel          string
-	LANPortHint           string
-	TokenLabel            string
-	TokenHint             string
-	TokenRegenerate       string
-	TokenShortWarning     string
-	StartWithWindowsLabel string
-	StartWithWindowsHint  string
-	OpenUIOnStartLabel    string
-	VerboseLogLabel       string
-	VerboseLogHint        string
-	ConfirmExitLabel      string
-	ConfirmExitHint       string
-	LanguageLabel         string
-	LanguageAutoOption    string
-	Save                  string
-	PluginSection         string
-	PluginIntro           string
-	PluginIPLabel         string
-	PluginIPHint          string
-	PluginIPChoose        string
-	PluginNoIPWarning     string
-	PluginDownloadPC      string
-	PluginWiFiStart       string
-	PluginWiFiCancel      string
-	PluginTokenNote       string
-	PairingActiveHeading  string
-	PairingActiveSteps    string
-	PairingURLLabel       string
-	PairingCopyURLAria    string
-	PairingPINLabel       string
-	PairingCopyPINAria    string
-	PairingQRAlt          string
-	PairingRemainingLabel string
-	PairingAttemptsLabel  string
-	SecuritySection       string
-	SecurityP1            string
-	SecurityP2            string
-	SecurityP3            string
-	ExitWarning           string
-	ExitButton            string
-	ExitConfirmTitle      string
-	ExitCancel            string
-}
-
-// helpBlock is one headed part of the help. Fields are filled in this order on the page; empty ones
-// are left out. In helpContent the texts are locale keys, in webUIPageData they are translated.
-type helpBlock struct {
-	Title        string
-	Intro        string
-	Steps        []string // numbered list
-	Points       []string // bulleted list
-	FirewallPort int      // shows the command that opens this LAN port in the firewall
-	Note         string
-	Parts        []helpBlock // subsections, one heading level lower
-}
-
-// helpContent returns the structure of the help with locale keys instead of texts.
-func helpContent(lanPort int) []helpBlock {
-	return []helpBlock{
-		{
-			Title:  "ui.help_need_title",
-			Points: []string{"ui.help_need_pc", "ui.help_need_phone", "ui.help_need_network"},
-		},
-		{
-			Title: "ui.help_get_title",
-			Intro: "ui.help_get_intro",
-			Parts: []helpBlock{
-				{
-					Title: "ui.help_get_pc_title",
-					Steps: []string{"ui.help_get_pc_1", "ui.help_get_pc_2"},
-				},
-				{
-					Title: "ui.help_get_wifi_title",
-					Intro: "ui.help_get_wifi_intro",
-					Steps: []string{"ui.help_get_wifi_1", "ui.help_get_wifi_2", "ui.help_get_wifi_3"},
-					Note:  "ui.help_get_wifi_qr",
-				},
-			},
-		},
-		{
-			Title: "ui.help_import_title",
-			Steps: []string{"ui.help_import_1", "ui.help_import_2", "ui.help_import_3"},
-		},
-		{
-			Title: "ui.help_check_title",
-			Steps: []string{"ui.help_check_1", "ui.help_check_2", "ui.help_check_3"},
-			Note:  "ui.help_check_paste",
-		},
-		{
-			Title: "ui.help_token_title",
-			Intro: "ui.help_token_intro",
-			Steps: []string{"ui.help_token_1", "ui.help_token_2"},
-		},
-		{
-			Title: "ui.help_trouble_title",
-			Parts: []helpBlock{
-				{
-					Title:  "ui.help_nopc_title",
-					Intro:  "ui.help_nopc_intro",
-					Points: []string{"ui.help_nopc_1", "ui.help_nopc_2", "ui.help_nopc_3"},
-				},
-				{
-					Title: "ui.help_address_title",
-					Steps: []string{"ui.help_address_1", "ui.help_address_2", "ui.help_address_3"},
-					Note:  "ui.help_address_result",
-				},
-				{
-					Title:        "ui.help_firewall_title",
-					Steps:        []string{"ui.help_firewall_1", "ui.help_firewall_2", "ui.help_firewall_3"},
-					FirewallPort: lanPort,
-				},
-				{
-					Title:  "ui.help_pin_title",
-					Points: []string{"ui.help_pin_1", "ui.help_pin_2"},
-				},
-				{
-					Title:  "ui.help_networks_title",
-					Points: []string{"ui.help_networks_1", "ui.help_networks_2"},
-				},
-				{
-					Title:  "ui.help_stale_title",
-					Intro:  "ui.help_stale_intro",
-					Points: []string{"ui.help_stale_1", "ui.help_stale_2", "ui.help_stale_3"},
-				},
-			},
-		},
-	}
-}
-
-// translateHelp replaces the locale keys in blocks with texts in the given language.
-func (s *WebUIServer) translateHelp(langPref string, blocks []helpBlock) []helpBlock {
-	text := func(key string) string {
-		if key == "" {
-			return ""
-		}
-		return s.localizer.T(langPref, key)
-	}
-	texts := func(keys []string) []string {
-		out := make([]string, len(keys))
-		for i, key := range keys {
-			out[i] = text(key)
-		}
-		return out
-	}
-	out := make([]helpBlock, len(blocks))
-	for i, b := range blocks {
-		out[i] = helpBlock{
-			Title:        text(b.Title),
-			Intro:        text(b.Intro),
-			Steps:        texts(b.Steps),
-			Points:       texts(b.Points),
-			FirewallPort: b.FirewallPort,
-			Note:         text(b.Note),
-			Parts:        s.translateHelp(langPref, b.Parts),
-		}
-	}
-	return out
-}
-
 // webUIFormView holds the values of the settings form. The JSON names are the names of the fields.
 type webUIFormView struct {
 	LANPort          string `json:"lan_port"`
@@ -284,87 +101,47 @@ type webUIFormView struct {
 }
 
 type webUIPageData struct {
-	Lang               string
-	Version            string
-	CSRFToken          string
-	Network            LANNetworkInfo
-	OtherIPs           []otherIPView
-	PluginIPOptions    []pluginIPOption
-	SelectedPluginIP   string
-	SavedLANPort       int
-	SavedConfirmExit   bool
-	Pairing            pairingView
-	Form               webUIFormView
-	Saved              webUIFormView // what is in use; the form differs from it after "Regenerate token"
-	ShortToken         bool
-	Languages          []LocaleInfo
-	FlashMessage       string
-	FlashIsError       bool
-	ErrorField         string // the form field that the message is about
-	T                  webUITextView
-	Help               []helpBlock
-	ClientMessagesJSON template.JS
+	Version          string
+	CSRFToken        string
+	Network          LANNetworkInfo
+	PluginIPOptions  []pluginIPOption
+	SelectedPluginIP string
+	SavedLANPort     int
+	SavedConfirmExit bool
+	Pairing          pairingView
+	Form             webUIFormView
+	Saved            webUIFormView // what is in use; the form differs from it after "Regenerate token"
+	ShortToken       bool
+	Languages        []LocaleInfo
+	SystemLanguage   string // the name of the language that "Auto" stands for
+	FlashMessage     string
+	FlashIsError     bool
+	ErrorField       string // the form field that the message is about
 }
 
 // webUIExitPageData fills exit.html: the question before the exit, or the last page after it.
 type webUIExitPageData struct {
-	Lang       string
 	Closed     bool
-	Title      string
-	Text       string
-	CancelText string
 	CancelURL  string
 	SelectedIP string
-	ExitText   string
 	CSRFToken  string
 	StyleNonce string
 	Styles     template.CSS
 }
 
-type clientMessages struct {
-	TokenShortWarning string `json:"tokenShortWarning"`
-	CopiedIP          string `json:"copiedIP"`
-	CopiedPort        string `json:"copiedPort"`
-	CopiedToken       string `json:"copiedToken"`
-	CopiedURL         string `json:"copiedURL"`
-	CopiedPIN         string `json:"copiedPIN"`
-	CopiedLog         string `json:"copiedLog"`
-	CopyFailed        string `json:"copyFailed"`
-	RequestFailed     string `json:"requestFailed"`
-}
-
-type webUILogTextView struct {
-	PageTitle       string
-	Heading         string
-	Subtitle        string
-	VersionLabel    string
-	BackSettings    string
-	SectionHeading  string
-	VerboseBadgeOn  string
-	VerboseBadgeOff string
-	ErrorsOnly      string
-	Refresh         string
-	Copy            string
-	CopyAria        string
-	OpenFolder      string
-}
-
 type webUILogPageData struct {
-	Lang               string
-	Version            string
-	CSRFToken          string
-	VerboseEnabled     bool
-	ErrorsOnly         bool
-	HasEntries         bool
-	EntryCount         int
-	MaxLines           int
-	CountSummary       string
-	EmptyMessage       string
-	LogText            string
-	FlashMessage       string
-	FlashIsError       bool
-	T                  webUILogTextView
-	ClientMessagesJSON template.JS
+	Version        string
+	CSRFToken      string
+	VerboseEnabled bool
+	ErrorsOnly     bool
+	HasEntries     bool
+	EntryCount     int
+	MaxLines       int
+	CountSummary   string
+	EmptyMessage   string
+	LogText        string
+	FlashMessage   string
+	FlashIsError   bool
 }
 
 type logAPIResponse struct {
@@ -407,18 +184,17 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 		return nil, fmt.Errorf("generate web ui csrf token: %w", err)
 	}
 
-	tmpl, err := template.ParseFS(embeddedWebFS, "web/index.html")
+	indexPage, err := newEmbeddedPage(cfg.Localizer, "index.html", "script-texts.html")
 	if err != nil {
-		return nil, fmt.Errorf("parse web ui template: %w", err)
+		return nil, err
 	}
-	logTmpl, err := template.ParseFS(embeddedWebFS, "web/log.html")
+	logPage, err := newEmbeddedPage(cfg.Localizer, "log.html", "script-texts.html")
 	if err != nil {
-		return nil, fmt.Errorf("parse web ui log template: %w", err)
+		return nil, err
 	}
-
-	exitTmpl, err := template.ParseFS(embeddedWebFS, "web/exit.html")
+	exitPage, err := newEmbeddedPage(cfg.Localizer, "exit.html")
 	if err != nil {
-		return nil, fmt.Errorf("parse web ui exit template: %w", err)
+		return nil, err
 	}
 
 	detectNet := cfg.DetectNetwork
@@ -483,9 +259,9 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 		openFolder:    openFolder,
 		onExit:        cfg.OnExit,
 		csrfToken:     csrfToken,
-		tmpl:          tmpl,
-		logTmpl:       logTmpl,
-		exitTmpl:      exitTmpl,
+		indexPage:     indexPage,
+		logPage:       logPage,
+		exitPage:      exitPage,
 		mux:           http.NewServeMux(),
 	}
 
@@ -867,21 +643,11 @@ func (s *WebUIServer) saveSettings(form url.Values) actionResult {
 func (s *WebUIServer) renderIndex(w http.ResponseWriter, requestedIP string, message pageMessage) {
 	savedCfg := s.store.Get()
 	langPref := savedCfg.Language
-	resolvedLang := s.localizer.Resolve(langPref)
 	netInfo := s.detectNetwork()
 	saved := s.formView(savedCfg)
 	form := saved
 	if message.edits != nil {
 		form.keepEdits(message.edits)
-	}
-
-	otherIPs := make([]otherIPView, 0, len(netInfo.Others))
-	for _, iface := range netInfo.Others {
-		otherIPs = append(otherIPs, otherIPView{
-			Name:     iface.Name,
-			IP:       iface.IP,
-			CopyAria: s.localizer.Tf(langPref, "ui.copy_other_ip_aria", iface.Name),
-		})
 	}
 
 	pluginIPOptions := buildPluginIPOptions(netInfo)
@@ -909,96 +675,26 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, requestedIP string, mes
 		pView.PINAria = s.localizer.Tf(langPref, "ui.pairing_pin_aria", snap.PINSpaced)
 	}
 
-	tView := webUITextView{
-		PageTitle:             s.localizer.T(langPref, "ui.page_title"),
-		Subtitle:              s.localizer.T(langPref, "ui.subtitle"),
-		VersionLabel:          s.localizer.T(langPref, "ui.version_label"),
-		NavLog:                s.localizer.T(langPref, "ui.nav_log"),
-		HelpButton:            s.localizer.T(langPref, "ui.help_button"),
-		HelpTitle:             s.localizer.T(langPref, "ui.help_title"),
-		HelpIntro:             s.localizer.T(langPref, "ui.help_intro"),
-		HelpClose:             s.localizer.T(langPref, "ui.help_close"),
-		LANIPLabel:            s.localizer.T(langPref, "ui.lan_ip_label"),
-		LANIPUnavailable:      s.localizer.T(langPref, "ui.lan_ip_unavailable"),
-		OtherIPsSummary:       s.localizer.Tf(langPref, "ui.other_ips_summary", len(otherIPs)),
-		Copy:                  s.localizer.T(langPref, "ui.copy"),
-		CopyIPAria:            s.localizer.T(langPref, "ui.copy_ip_aria"),
-		CopyPortAria:          s.localizer.T(langPref, "ui.copy_port_aria"),
-		CopyTokenAria:         s.localizer.T(langPref, "ui.copy_token_aria"),
-		SettingsSection:       s.localizer.T(langPref, "ui.settings_section"),
-		LANPortLabel:          s.localizer.T(langPref, "ui.lan_port_label"),
-		LANPortHint:           s.localizer.T(langPref, "ui.lan_port_hint"),
-		TokenLabel:            s.localizer.T(langPref, "ui.token_label"),
-		TokenHint:             s.localizer.T(langPref, "ui.token_hint"),
-		TokenRegenerate:       s.localizer.T(langPref, "ui.token_regenerate"),
-		TokenShortWarning:     s.localizer.T(langPref, "ui.token_short_warning"),
-		StartWithWindowsLabel: s.localizer.T(langPref, "ui.start_with_windows_label"),
-		StartWithWindowsHint:  s.localizer.T(langPref, "ui.start_with_windows_hint"),
-		OpenUIOnStartLabel:    s.localizer.T(langPref, "ui.open_ui_on_start_label"),
-		VerboseLogLabel:       s.localizer.T(langPref, "ui.verbose_log_label"),
-		VerboseLogHint:        s.localizer.T(langPref, "ui.verbose_log_hint"),
-		ConfirmExitLabel:      s.localizer.T(langPref, "ui.confirm_exit_label"),
-		ConfirmExitHint:       s.localizer.T(langPref, "ui.confirm_exit_hint"),
-		LanguageLabel:         s.localizer.T(langPref, "ui.language_label"),
-		LanguageAutoOption:    s.localizer.Tf(langPref, "ui.language_auto", s.localizer.SystemLocaleName()),
-		Save:                  s.localizer.T(langPref, "ui.save"),
-		PluginSection:         s.localizer.T(langPref, "ui.plugin_section"),
-		PluginIntro:           s.localizer.T(langPref, "ui.plugin_intro"),
-		PluginIPLabel:         s.localizer.T(langPref, "ui.plugin_ip_label"),
-		PluginIPHint:          s.localizer.T(langPref, "ui.plugin_ip_hint"),
-		PluginIPChoose:        s.localizer.T(langPref, "ui.plugin_ip_choose"),
-		PluginNoIPWarning:     s.localizer.T(langPref, "ui.plugin_no_ip_warning"),
-		PluginDownloadPC:      s.localizer.T(langPref, "ui.plugin_download_pc"),
-		PluginWiFiStart:       s.localizer.T(langPref, "ui.plugin_wifi_start"),
-		PluginWiFiCancel:      s.localizer.T(langPref, "ui.plugin_wifi_cancel"),
-		PluginTokenNote:       s.localizer.T(langPref, "ui.plugin_token_note"),
-		PairingActiveHeading:  s.localizer.T(langPref, "ui.pairing_active_heading"),
-		PairingActiveSteps:    s.localizer.T(langPref, "ui.pairing_active_steps"),
-		PairingURLLabel:       s.localizer.T(langPref, "ui.pairing_url_label"),
-		PairingCopyURLAria:    s.localizer.T(langPref, "ui.pairing_copy_url_aria"),
-		PairingPINLabel:       s.localizer.T(langPref, "ui.pairing_pin_label"),
-		PairingCopyPINAria:    s.localizer.T(langPref, "ui.pairing_copy_pin_aria"),
-		PairingQRAlt:          s.localizer.T(langPref, "ui.pairing_qr_alt"),
-		PairingRemainingLabel: s.localizer.T(langPref, "ui.pairing_remaining_label"),
-		PairingAttemptsLabel:  s.localizer.T(langPref, "ui.pairing_attempts_label"),
-		SecuritySection:       s.localizer.T(langPref, "ui.security_section"),
-		SecurityP1:            s.localizer.T(langPref, "ui.security_p1"),
-		SecurityP2:            s.localizer.T(langPref, "ui.security_p2"),
-		SecurityP3:            s.localizer.T(langPref, "ui.security_p3"),
-		ExitWarning:           s.localizer.T(langPref, "ui.exit_warning"),
-		ExitButton:            s.localizer.T(langPref, "ui.exit_button"),
-		ExitConfirmTitle:      s.localizer.T(langPref, "ui.exit_confirm_title"),
-		ExitCancel:            s.localizer.T(langPref, "ui.exit_cancel"),
-	}
-
-	jsPayload := s.buildClientMessagesJSON(langPref)
-
 	data := webUIPageData{
-		Lang:               resolvedLang,
-		Version:            s.version,
-		CSRFToken:          s.csrfToken,
-		Network:            netInfo,
-		OtherIPs:           otherIPs,
-		PluginIPOptions:    pluginIPOptions,
-		SelectedPluginIP:   selectedPluginIP,
-		SavedLANPort:       savedCfg.LANPort,
-		SavedConfirmExit:   savedCfg.ConfirmExit,
-		Pairing:            pView,
-		Form:               form,
-		Saved:              saved,
-		ShortToken:         isShortToken(form.Token),
-		Languages:          s.localizer.Languages(),
-		FlashMessage:       message.answer.Message,
-		FlashIsError:       message.answer.IsError,
-		ErrorField:         message.answer.Field,
-		T:                  tView,
-		Help:               s.translateHelp(langPref, helpContent(savedCfg.LANPort)),
-		ClientMessagesJSON: template.JS(jsPayload),
+		Version:          s.version,
+		CSRFToken:        s.csrfToken,
+		Network:          netInfo,
+		PluginIPOptions:  pluginIPOptions,
+		SelectedPluginIP: selectedPluginIP,
+		SavedLANPort:     savedCfg.LANPort,
+		SavedConfirmExit: savedCfg.ConfirmExit,
+		Pairing:          pView,
+		Form:             form,
+		Saved:            saved,
+		ShortToken:       isShortToken(form.Token),
+		Languages:        s.localizer.Languages(),
+		SystemLanguage:   s.localizer.SystemLocaleName(),
+		FlashMessage:     message.answer.Message,
+		FlashIsError:     message.answer.IsError,
+		ErrorField:       message.answer.Field,
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = s.tmpl.Execute(w, data)
+	s.indexPage.write(w, s.logger, langPref, http.StatusOK, data)
 }
 
 func buildPluginIPOptions(netInfo LANNetworkInfo) []pluginIPOption {
@@ -1067,21 +763,6 @@ func isAllowedLocalhostHost(hostHeader string) bool {
 	return h == "127.0.0.1" || h == "localhost" || h == "::1"
 }
 
-func (s *WebUIServer) buildClientMessagesJSON(langPref string) template.JS {
-	jsPayload, _ := json.Marshal(clientMessages{
-		TokenShortWarning: s.localizer.T(langPref, "ui.token_short_warning"),
-		CopiedIP:          s.localizer.T(langPref, "ui.msg_copied_ip"),
-		CopiedPort:        s.localizer.T(langPref, "ui.msg_copied_port"),
-		CopiedToken:       s.localizer.T(langPref, "ui.msg_copied_token"),
-		CopiedURL:         s.localizer.T(langPref, "ui.msg_copied_url"),
-		CopiedPIN:         s.localizer.T(langPref, "ui.msg_copied_pin"),
-		CopiedLog:         s.localizer.T(langPref, "ui.msg_copied_log"),
-		CopyFailed:        s.localizer.T(langPref, "ui.msg_copy_failed"),
-		RequestFailed:     s.localizer.T(langPref, "ui.err_request_failed"),
-	})
-	return template.JS(jsPayload)
-}
-
 func isErrorsOnlyParam(raw string) bool {
 	v := strings.TrimSpace(strings.ToLower(raw))
 	return v == "1" || v == "true" || v == "on"
@@ -1109,7 +790,6 @@ func (s *WebUIServer) buildLogViewState(cfg Config, errorsOnly bool) ([]string, 
 
 func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
-	resolvedLang := s.localizer.Resolve(cfg.Language)
 	errorsOnly := isErrorsOnlyParam(r.URL.Query().Get("errors"))
 
 	message := s.messages.take(r).answer
@@ -1120,7 +800,6 @@ func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := webUILogPageData{
-		Lang:           resolvedLang,
 		Version:        s.version,
 		CSRFToken:      s.csrfToken,
 		VerboseEnabled: cfg.VerboseLog,
@@ -1133,27 +812,9 @@ func (s *WebUIServer) handleLogPage(w http.ResponseWriter, r *http.Request) {
 		LogText:        strings.Join(entries, "\n"),
 		FlashMessage:   message.Message,
 		FlashIsError:   message.IsError,
-		T: webUILogTextView{
-			PageTitle:       s.localizer.T(cfg.Language, "ui.log_page_title"),
-			Heading:         s.localizer.T(cfg.Language, "ui.log_heading"),
-			Subtitle:        s.localizer.T(cfg.Language, "ui.log_subtitle"),
-			VersionLabel:    s.localizer.T(cfg.Language, "ui.version_label"),
-			BackSettings:    s.localizer.T(cfg.Language, "ui.log_back_settings"),
-			SectionHeading:  s.localizer.T(cfg.Language, "ui.log_section_heading"),
-			VerboseBadgeOn:  s.localizer.T(cfg.Language, "ui.log_verbose_badge_on"),
-			VerboseBadgeOff: s.localizer.T(cfg.Language, "ui.log_verbose_badge_off"),
-			ErrorsOnly:      s.localizer.T(cfg.Language, "ui.log_errors_only"),
-			Refresh:         s.localizer.T(cfg.Language, "ui.log_refresh"),
-			Copy:            s.localizer.T(cfg.Language, "ui.log_copy"),
-			CopyAria:        s.localizer.T(cfg.Language, "ui.log_copy_aria"),
-			OpenFolder:      s.localizer.T(cfg.Language, "ui.log_open_folder"),
-		},
-		ClientMessagesJSON: s.buildClientMessagesJSON(cfg.Language),
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = s.logTmpl.Execute(w, data)
+	s.logPage.write(w, s.logger, cfg.Language, http.StatusOK, data)
 }
 
 func (s *WebUIServer) handleLogJSON(w http.ResponseWriter, r *http.Request) {
@@ -1215,19 +876,10 @@ func (s *WebUIServer) exit(form url.Values) actionResult {
 }
 
 func (s *WebUIServer) renderExitPage(w http.ResponseWriter, langPref string, form url.Values, closed bool) {
-	titleKey, textKey := "ui.exit_confirm_title", "ui.exit_warning"
-	if closed {
-		titleKey, textKey = "ui.exit_done_title", "ui.exit_done_text"
-	}
 	data := webUIExitPageData{
-		Lang:       s.localizer.Resolve(langPref),
 		Closed:     closed,
-		Title:      s.localizer.T(langPref, titleKey),
-		Text:       s.localizer.T(langPref, textKey),
-		CancelText: s.localizer.T(langPref, "ui.exit_cancel"),
 		CancelURL:  s.pageAddress("/", form, "") + "#exit-btn",
 		SelectedIP: selectPluginIP(s.detectNetwork(), form.Get("ip")),
-		ExitText:   s.localizer.T(langPref, "ui.exit_button"),
 		CSRFToken:  s.csrfToken,
 	}
 	// Without a nonce or the styles the page is plain, but it still works.
@@ -1238,9 +890,7 @@ func (s *WebUIServer) renderExitPage(w http.ResponseWriter, langPref string, for
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'nonce-"+nonce+"'")
 		}
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = s.exitTmpl.Execute(w, data)
+	s.exitPage.write(w, s.logger, langPref, http.StatusOK, data)
 }
 
 func writeJSONResponse(w http.ResponseWriter, statusCode int, payload any) {

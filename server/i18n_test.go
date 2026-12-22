@@ -48,20 +48,6 @@ func TestEmbeddedLocalesKeyCompleteness(t *testing.T) {
 	}
 }
 
-// helpKeys returns every locale key used in blocks, in reading order.
-func helpKeys(blocks []helpBlock) []string {
-	var keys []string
-	for _, b := range blocks {
-		for _, key := range slices.Concat([]string{b.Title, b.Intro}, b.Steps, b.Points, []string{b.Note}) {
-			if key != "" {
-				keys = append(keys, key)
-			}
-		}
-		keys = append(keys, helpKeys(b.Parts)...)
-	}
-	return keys
-}
-
 func newEmbeddedLocalizer(t *testing.T) *Localizer {
 	t.Helper()
 	sub, err := fs.Sub(embeddedLocalesFS, localesSubDir)
@@ -73,21 +59,6 @@ func newEmbeddedLocalizer(t *testing.T) *Localizer {
 		t.Fatalf("NewLocalizer: %v", err)
 	}
 	return loc
-}
-
-func TestHelpUsesEveryHelpText(t *testing.T) {
-	used := append(helpKeys(helpContent(8765)), "ui.help_button", "ui.help_title", "ui.help_intro", "ui.help_close")
-	var want []string
-	for _, key := range newEmbeddedLocalizer(t).Keys(DefaultLocale) {
-		if strings.HasPrefix(key, "ui.help_") {
-			want = append(want, key)
-		}
-	}
-	slices.Sort(used)
-	slices.Sort(want)
-	if !slices.Equal(used, want) {
-		t.Errorf("help keys on the page and in the locales differ:\n page    %q\n locales %q", used, want)
-	}
 }
 
 // The help tells the user what to press and what SandFly says, so its names must stay the same as

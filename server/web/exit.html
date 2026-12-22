@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="{{.Lang}}">
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}}</title>
+  <title>{{if .Closed}}{{t "ui.exit_done_title"}}{{else}}{{t "ui.exit_confirm_title"}}{{end}}</title>
   <!-- Inline, because FlyClip stops right after the "closed" page and could not serve style.css. -->
   <style nonce="{{.StyleNonce}}">{{.Styles}}</style>
 </head>
@@ -11,16 +11,16 @@
   <div class="container">
     <main>
       <div class="card">
-        <h1 id="exit-page-heading">{{.Title}}</h1>
-        <p id="exit-page-text">{{.Text}}</p>
+        <h1 id="exit-page-heading">{{if .Closed}}{{t "ui.exit_done_title"}}{{else}}{{t "ui.exit_confirm_title"}}{{end}}</h1>
+        <p id="exit-page-text">{{if .Closed}}{{t "ui.exit_done_text"}}{{else}}{{t "ui.exit_warning"}}{{end}}</p>
         {{if not .Closed}}
         <!-- Shown when the page cannot open the confirmation window, for example without JavaScript. -->
         <form method="post" action="/exit" class="exit-actions">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="ip" value="{{.SelectedIP}}">
           <input type="hidden" name="confirmed" value="1">
-          <a id="exit-page-cancel" class="btn btn-secondary" href="{{.CancelURL}}">{{.CancelText}}</a>
-          <button type="submit" id="exit-page-confirm" class="btn btn-danger">{{.ExitText}}</button>
+          <a id="exit-page-cancel" class="btn btn-secondary" href="{{.CancelURL}}">{{t "ui.exit_cancel"}}</a>
+          <button type="submit" id="exit-page-confirm" class="btn btn-danger">{{t "ui.exit_button"}}</button>
         </form>
         {{end}}
       </div>

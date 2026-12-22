@@ -80,11 +80,7 @@ func TestWebUIButtonContrast(t *testing.T) {
 }
 
 func TestPairingPageButtonContrast(t *testing.T) {
-	var page strings.Builder
-	if err := pairingFormHTML.Execute(&page, pairingFormPageData{}); err != nil {
-		t.Fatalf("render pairing form: %v", err)
-	}
-	for theme, colors := range themeColors(t, page.String()) {
+	for theme, colors := range themeColors(t, pairingFormHTML) {
 		t.Run(theme, func(t *testing.T) {
 			assertContrast(t, colors, "--btn-text", "--btn-bg", 4.5)
 		})

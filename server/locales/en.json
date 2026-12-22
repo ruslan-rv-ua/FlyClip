@@ -1,6 +1,5 @@
 {
   "lang.name": "English",
-  "app.name": "FlyClip",
   "tray.tooltip": "FlyClip — LAN Clipboard Bridge",
   "tray.open_settings": "Open settings",
   "tray.open_log": "Open log",
