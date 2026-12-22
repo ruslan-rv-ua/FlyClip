@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -37,17 +36,14 @@ type Config struct {
 
 // Validate checks that configuration fields have safe, usable values.
 func (c Config) Validate() error {
-	if strings.TrimSpace(c.Token) == "" {
-		return errors.New("config token must not be empty")
+	if err := checkToken(c.Token); err != nil {
+		return fmt.Errorf("invalid token: %w", err)
 	}
-	if c.LANPort < 1 || c.LANPort > 65535 {
-		return fmt.Errorf("invalid lan_port: %d", c.LANPort)
+	if !validPort(c.UIPort) {
+		return fmt.Errorf("invalid ui_port: %w: %d", ErrPortOutOfRange, c.UIPort)
 	}
-	if c.UIPort < 1 || c.UIPort > 65535 {
-		return fmt.Errorf("invalid ui_port: %d", c.UIPort)
-	}
-	if c.LANPort == c.UIPort {
-		return fmt.Errorf("lan_port and ui_port must differ: %d", c.LANPort)
+	if err := checkLANPort(c.LANPort, c.UIPort); err != nil {
+		return fmt.Errorf("invalid lan_port: %w", err)
 	}
 	return nil
 }
@@ -108,6 +104,7 @@ func LoadOrCreateConfig(dataDir string) (Config, bool, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, false, fmt.Errorf("parse config %s: %w", path, err)
 	}
+	cfg.Token = cleanToken(cfg.Token) // it may have been written by hand
 	if err := cfg.Validate(); err != nil {
 		return Config{}, false, fmt.Errorf("validate config %s: %w", path, err)
 	}

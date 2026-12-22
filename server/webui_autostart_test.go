@@ -30,7 +30,7 @@ func newAutostartTestWebUI(t *testing.T, lang string) (*WebUIServer, *ConfigStor
 	t.Helper()
 	ui, store := newTestWebUI(t, lang, nil)
 	fake := &fakeAutostart{}
-	ui.autostart = fake
+	ui.settings.autostart = fake
 	return ui, store, fake
 }
 
@@ -43,10 +43,13 @@ func autostartChecked(t *testing.T, body string) bool {
 	return strings.Contains(tag, "checked")
 }
 
+// autostartForm is the form of a page on which the user has just ticked or unticked the checkbox.
 func autostartForm(ui *WebUIServer, on bool) url.Values {
 	form := url.Values{"csrf_token": {ui.CSRFToken()}, "lan_port": {"8765"}, "token": {"some-token"}, "language": {"en"}}
 	if on {
 		form.Set("start_with_windows", "1")
+	} else {
+		form.Set("was_start_with_windows", "1")
 	}
 	return form
 }
@@ -146,7 +149,7 @@ func TestWebUIAutostartFailureIsReported(t *testing.T) {
 		if err := json.Unmarshal(jsonRec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		if !resp.OK || !resp.AutostartFailed || resp.AutostartOn || !strings.HasPrefix(resp.Message, tc.want) {
+		if !resp.OK || !resp.AutostartFailed || resp.Settings.StartWithWindows || !strings.HasPrefix(resp.Message, tc.want) {
 			t.Fatalf("with JavaScript: response %+v does not report the failure", resp)
 		}
 	}

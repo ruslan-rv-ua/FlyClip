@@ -41,6 +41,7 @@ func runAutostartTests(t *testing.T, baseDir string) {
 	})
 	save := func(in *instance, on bool) {
 		t.Helper()
+		// The form of a page on which the user has just ticked or unticked the checkbox.
 		form := url.Values{
 			"csrf_token": {fetchWebUICSRF(t, in.uiBase())},
 			"lan_port":   {strconv.Itoa(in.cfg.LANPort)},
@@ -49,6 +50,8 @@ func runAutostartTests(t *testing.T, baseDir string) {
 		}
 		if on {
 			form.Set("start_with_windows", "1")
+		} else {
+			form.Set("was_start_with_windows", "1")
 		}
 		resp, err := noKeepAliveClient().PostForm(in.uiBase()+"/settings", form)
 		if err != nil {

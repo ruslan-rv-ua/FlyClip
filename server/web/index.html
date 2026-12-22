@@ -294,8 +294,17 @@
             {{end}}
           </div>
 
-          <form id="settings-form" method="post" action="/settings">
+          <!-- autocomplete="off": the browser must not put old values back when it loads the page again. -->
+          <form id="settings-form" method="post" action="/settings" autocomplete="off">
             <input type="hidden" id="csrf-token" name="csrf_token" value="{{.CSRFToken}}">
+            <!-- The settings as this page got them. Only the fields that differ from these are saved (see editedField in webui.go). -->
+            <input type="hidden" name="was_lan_port" value="{{.Saved.LANPort}}">
+            <input type="hidden" name="was_language" value="{{.Saved.Language}}">
+            <input type="hidden" name="was_token" value="{{.Saved.Token}}">
+            <input type="hidden" name="was_start_with_windows" value="{{if .Saved.StartWithWindows}}1{{end}}">
+            <input type="hidden" name="was_open_ui_on_start" value="{{if .Saved.OpenUIOnStart}}1{{end}}">
+            <input type="hidden" name="was_confirm_exit" value="{{if .Saved.ConfirmExit}}1{{end}}">
+            <input type="hidden" name="was_verbose_log" value="{{if .Saved.VerboseLog}}1{{end}}">
             <!-- Enter in a field presses the first submit button of the form. Without this one it would be the token button. -->
             <button type="submit" id="settings-default-btn" hidden>{{.T.Save}}</button>
 

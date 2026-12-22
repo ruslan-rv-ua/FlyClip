@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - FlyClip closes within 5 seconds, whatever the connected phones are doing.
 - After an unexpected network error FlyClip keeps accepting connections. Before, phones could not connect until you restarted it or changed the port. The error is in the activity log.
 - The activity log no longer reports a successful exchange when the answer could not be sent to the phone. It now has a warning about that instead. If you were sending text to the PC, the warning also says that the text is already in the PC clipboard.
+- Saving in a settings page that was opened earlier no longer brings back the old access token, port, and other settings that you have changed since then in another tab. Only what you change in that tab is saved, and afterwards it shows the settings that are really in use.
+- Saving other settings no longer turns **Start FlyClip with Windows** on again after you have turned it off in Task Manager or Windows Settings.
+- An access token written into `config.json` by hand with spaces around it now works. Before, the phone could not connect until you saved the settings on the settings page.
 
 ## [0.2.0] - 2026-12-22
 
