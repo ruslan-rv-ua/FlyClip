@@ -6,7 +6,7 @@
 local manifest = {
   id = 'flyclip',
   name = 'FlyClip',
-  version = '0.1.0',
+  version = '0.1.1',
   author = 'ruslan-rv-ua',
   homepage = 'https://github.com/ruslan-rv-ua/FlyClip',
   description = 'Sync plain-text clipboard with a Windows PC over your local network.', -- flyclip:i18n-description
