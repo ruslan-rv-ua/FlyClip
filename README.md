@@ -79,17 +79,19 @@ New-NetFirewallRule -DisplayName "FlyClip LAN (TCP 8765)" -Direction Inbound -Ac
 
 Make sure your Windows PC and Android phone are connected to the same home Wi-Fi network and that [SandFly](https://github.com/aaron-gh/SandFly) (scripting API v7+) is installed on the phone.
 
-### Option 1: Over Wi-Fi with a 4-digit PIN (recommended)
+### Option 1: Pre-configured file downloaded to the PC (recommended)
 
 1. Open **FlyClip Settings** on Windows (right-click the tray icon → **Open settings**, or run `FlyClip.exe` again).
-2. In the **SandFly plugin (`flyclip.lua`)** section, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Transfer plugin to phone over Wi-Fi**. A window opens over the page with the phone address, the 4-digit code, a QR code, and the time left. To stop the transfer early, press **Cancel Wi-Fi transfer** in it or the Escape key.
-3. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. Faster: scan the QR code with your phone's camera — it opens the same page with the code already filled in, so you only tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session and the window on the PC close immediately.
+2. In the **SandFly plugin (`flyclip.lua`)** section, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Download `flyclip.lua` to PC**.
+3. Copy the file to your phone over USB or personal local storage, for example into `Downloads`. Do not send it by messenger or email: it contains your personal PC access token.
 4. On Android, open **SandFly Settings → Scripts → Import script**, select `flyclip.lua` from `Downloads`, and confirm **Install** (keep the `clipboard`, `speech`, `java`, `screen`, and `actions` permissions enabled; **Paste from PC** needs `screen` to find the focused text field and `actions` to paste into it). Your PC's IP, port, and token are already configured — no manual typing required.
 5. Go to **SandFly Settings → Commands → Scripts** and bind **FlyClip: Send to PC**, **FlyClip: Get from PC**, and **FlyClip: Paste from PC** to your preferred gestures or keyboard shortcuts (all three commands support `overKeyboard = true`).
 
-### Option 2: Pre-configured file downloaded on PC
+### Option 2: Over Wi-Fi with a 4-digit PIN (no cable)
 
-In **FlyClip Settings** on Windows, press **Download `flyclip.lua` on PC**. Transfer that personalized file to your phone over USB or personal local storage and import it via **SandFly Settings → Scripts → Import script**.
+1. In the **SandFly plugin (`flyclip.lua`)** section of **FlyClip Settings** on Windows, choose your PC's Wi-Fi/LAN IPv4 address (if multiple adapters are active) and press **Transfer plugin to phone over Wi-Fi**. A window opens over the page with the phone address, the 4-digit code, a QR code, and the time left. To stop the transfer early, press **Cancel Wi-Fi transfer** in it or the Escape key.
+2. Within 5 minutes, open the displayed `http://<PC_IP>:<port>` address in your Android browser, enter the 4-digit one-time PIN shown on the PC, and tap **Download `flyclip.lua`**. Faster: scan the QR code with your phone's camera — it opens the same page with the code already filled in, so you only tap **Download `flyclip.lua`**. The personalized file is saved to `Downloads`, and the Wi-Fi transfer session and the window on the PC close immediately.
+3. Import the file into SandFly and bind the commands as in steps 4 and 5 of Option 1.
 
 ### Option 3: Clean template from GitHub (manual configuration)
 

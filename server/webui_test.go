@@ -422,6 +422,13 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 		}
 	}
 
+	// Downloading the plugin to the PC is the main action: it comes first and is the highlighted button.
+	downloadIdx := strings.Index(idxBody, `id="download-plugin-link" class="btn btn-primary"`)
+	wifiIdx := strings.Index(idxBody, `id="pairing-start-btn" class="btn btn-secondary"`)
+	if downloadIdx < 0 || wifiIdx < 0 || downloadIdx > wifiIdx {
+		t.Errorf("want highlighted PC download before Wi-Fi transfer, got positions download=%d wifi=%d", downloadIdx, wifiIdx)
+	}
+
 	// Start pairing without CSRF must fail with 403.
 	noCSRF := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/pairing/start", nil)
 	noCSRFRec := httptest.NewRecorder()
