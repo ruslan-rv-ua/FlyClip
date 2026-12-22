@@ -42,9 +42,17 @@ func TestWebUIExitMarkup(t *testing.T) {
 			body := getWebUIPage(t, ui, "/")
 			csrf := `<input type="hidden" name="csrf_token" value="` + ui.CSRFToken() + `">`
 
-			// The button is the last thing on the page, outside the settings form. In the window the
-			// cancel button comes first, so it gets the focus.
+			// The button is in the page header, so nobody has to go through the page to reach it. In the
+			// window the cancel button comes first, so it gets the focus.
 			assertInOrder(t, body,
+				`<div class="meta-bar">`,
+				`id="nav-log-link"`,
+				`<form id="exit-form" method="post" action="/exit" data-confirm="1">`,
+				csrf,
+				`<button type="submit" id="exit-btn" class="btn btn-secondary btn-compact">`,
+				`<span>`+tc.button+`</span>`,
+				`</header>`,
+				`<main>`,
 				`<form id="settings-form"`,
 				`<label for="confirm-exit">`+tc.label+`</label>`,
 				`id="save-btn"`,
@@ -52,10 +60,6 @@ func TestWebUIExitMarkup(t *testing.T) {
 				`<h2 id="security-heading">`,
 				`<dialog id="help-dialog"`,
 				`</dialog>`,
-				`<p id="exit-warning">`+tc.warning+`</p>`,
-				`<form id="exit-form" method="post" action="/exit" data-confirm="1">`,
-				csrf,
-				`<button type="submit" id="exit-btn" class="btn btn-secondary">`+tc.button+`</button>`,
 				`<dialog id="exit-dialog" class="exit-dialog" role="alertdialog" aria-labelledby="exit-dialog-heading" aria-describedby="exit-dialog-text">`,
 				`<h2 id="exit-dialog-heading">`+tc.title+`</h2>`,
 				`<p id="exit-dialog-text">`+tc.warning+`</p>`,

@@ -998,19 +998,13 @@ details[open] > summary .chevron {
   }
 }
 
-/* Exit: the last card of the page, its confirmation window, and the pages of exit.html */
-.card-exit {
-  margin-top: 1rem;
-}
-
-.card-exit h2,
+/* Exit: the confirmation window and the pages of exit.html */
 .exit-dialog h2 {
   margin: 0 0 0.45rem;
   font-size: 1.02rem;
   font-weight: 650;
 }
 
-.card-exit p,
 .exit-dialog p {
   margin: 0 0 0.85rem;
   font-size: 0.9rem;

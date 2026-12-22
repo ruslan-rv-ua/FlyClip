@@ -149,7 +149,6 @@ type webUITextView struct {
 	SecurityP1            string
 	SecurityP2            string
 	SecurityP3            string
-	ExitSection           string
 	ExitWarning           string
 	ExitButton            string
 	ExitConfirmTitle      string
@@ -1069,7 +1068,6 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		SecurityP1:            s.localizer.T(langPref, "ui.security_p1"),
 		SecurityP2:            s.localizer.T(langPref, "ui.security_p2"),
 		SecurityP3:            s.localizer.T(langPref, "ui.security_p3"),
-		ExitSection:           s.localizer.T(langPref, "ui.exit_section"),
 		ExitWarning:           s.localizer.T(langPref, "ui.exit_warning"),
 		ExitButton:            s.localizer.T(langPref, "ui.exit_button"),
 		ExitConfirmTitle:      s.localizer.T(langPref, "ui.exit_confirm_title"),

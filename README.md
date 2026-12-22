@@ -57,7 +57,7 @@ $got = (Get-FileHash $exe -Algorithm SHA256).Hash
 if ($want -and $got -and $want -eq $got) { 'MATCHES the published fingerprint' } else { 'DOES NOT MATCH - do not run it' }
 ```
 
-**To update:** exit FlyClip with the **Exit FlyClip** button at the bottom of its settings page or from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
+**To update:** exit FlyClip with the **Exit FlyClip** button at the top of its settings page or from its tray menu (**Exit**), replace the old `.exe` with the new one under the same file name, and start it again. Keep the `data\` folder: your settings and access token are in it.
 
 ### With Scoop
 
@@ -73,7 +73,7 @@ Scoop adds a **FlyClip** shortcut to your Start Menu and persists the `data` fol
 
 **The firewall and Scoop:** Scoop installs every version into a new folder, and Windows ties its firewall permission for a program to that folder. If you only choose **Allow access** when Windows asks, the permission covers that one version, and after an update your phone can no longer connect. Create the rule for the port instead (step 3 in [Windows Defender Firewall](#windows-defender-firewall)): it keeps working after updates. If the rule is there before you first start FlyClip, Windows does not need to ask at all.
 
-**To update:** first exit FlyClip with the **Exit FlyClip** button at the bottom of its settings page or from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
+**To update:** first exit FlyClip with the **Exit FlyClip** button at the top of its settings page or from its tray menu (**Exit**), because Scoop does not update a running program. Then run:
 
 ```powershell
 scoop update flyclip

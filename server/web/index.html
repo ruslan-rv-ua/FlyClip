@@ -60,6 +60,17 @@
           </svg>
           <span>{{.T.NavLog}}</span>
         </a>
+        <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" id="exit-btn" class="btn btn-secondary btn-compact">
+            <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span>{{.T.ExitButton}}</span>
+          </button>
+        </form>
         <span class="pill pill-local" aria-hidden="true">
           <span class="status-dot"></span>
           127.0.0.1
@@ -458,15 +469,6 @@
           {{end}}
         </div>
       </dialog>
-
-      <section class="card card-exit" aria-labelledby="exit-heading">
-        <h2 id="exit-heading">{{.T.ExitSection}}</h2>
-        <p id="exit-warning">{{.T.ExitWarning}}</p>
-        <form id="exit-form" method="post" action="/exit" data-confirm="{{if .SavedConfirmExit}}1{{else}}0{{end}}">
-          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-          <button type="submit" id="exit-btn" class="btn btn-secondary">{{.T.ExitButton}}</button>
-        </form>
-      </section>
 
       <!--
         app.js opens this window when the confirmation is on. Without JavaScript or <dialog> support

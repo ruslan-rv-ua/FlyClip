@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- An **Exit FlyClip** button at the bottom of the settings page. It closes FlyClip just like **Exit** in the tray menu, so you no longer have to look for the tray icon. Afterwards the page says that FlyClip is closed and that you can close the tab.
+- An **Exit FlyClip** button at the top of the settings page. It closes FlyClip just like **Exit** in the tray menu, so you no longer have to look for the tray icon. Afterwards the page says that FlyClip is closed and that you can close the tab.
 - A **Confirm exit** setting, on by default: the button first asks whether to close FlyClip, because the clipboard exchange with your phone stops until you start it again. Turn the setting off to exit at once. **Exit** in the tray menu never asks.
 
 ## [0.1.1] - 2026-12-22
