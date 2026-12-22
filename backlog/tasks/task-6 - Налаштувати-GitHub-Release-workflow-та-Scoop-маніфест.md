@@ -1,12 +1,15 @@
 ---
 id: TASK-6
 title: Налаштувати GitHub Release workflow та Scoop-маніфест
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-21T07:53:48Z'
-updated_date: '2026-12-22T09:29:11Z'
+updated_date: '2026-12-22T09:33:36Z'
 field_updated_at:
-  content: '2026-12-22T09:29:11.057Z'
+  content: '2026-12-22T09:33:36.630Z'
+  status: '2026-12-22T09:33:36.630Z'
+  assignee: '2026-12-22T09:33:36.630Z'
 labels:
   - release
   - scoop
@@ -31,6 +34,9 @@ ordinal: 6000
 workflow_history:
   - at: '2026-12-21T07:53:49Z'
     status: To Do
+  - at: '2026-12-22T09:33:36Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -65,6 +71,19 @@ README вже радить встановлювати FlyClip командою `
 - [ ] #13 Випущено 0.1.0: тег v0.1.0 стоїть у main, випуск на GitHub має ті самі 3 файли й позначку Latest
 - [ ] #14 FlyClip є в ruslan-rv-ua/scoop-bucket (bucket/flyclip.json і розділ у README), перевірка CI там пройшла, і scoop install flyclip встановлює 0.1.0
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Значок і відомості про програму: server/winres/icon.png (256 px, той самий малюнок, що в треї; тест порівнює їх) і winres.json; go generate ./server через go-winres (закріплена версія) створює .syso з версією зі змінної FLYCLIP_VERSION. Файл .syso не комітимо.
+2. Тести плагіна: версія маніфесту = файл VERSION; зі змінною FLYCLIP_REQUIRE_LUA=1 відсутність Lua валить тест, а не пропускає його.
+3. .github/workflows/release.yml: завдання build (лише читання): тег = VERSION, розділ CHANGELOG, Lua 5.4 із вихідного коду зі звіреним хешем, vet, test, збірка, перевірка відомостей exe і версії, яку показує запущена програма, .sha256, артефакт. Завдання publish (право запису) лише для push тегу. Ручний запуск виконує тільки build.
+4. .github/release-footer.md: постійний блок сторінки випуску англійською.
+5. .gitflow: tagprefix = v для release і hotfix, git flow config sync.
+6. packaging/scoop/flyclip.json, CHANGELOG.md, обидва README, doc-2, документ «Випуск релізу».
+7. Локально: vet, test, збірка, перевірка маніфесту; e2e перед тегом (з дозволу закрити запущений FlyClip).
+8. З дозволу на кожен крок: злиття гілки, release/0.1.0, тег v0.1.0-rc.1, встановлення через Scoop, 0.1.0, запис у scoop-bucket.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

@@ -13,6 +13,11 @@ const shutdownTimeout = 5 * time.Second
 
 var version = "dev"
 
+// The icon and file details of FlyClip.exe. This writes rsrc_windows_amd64.syso (not
+// committed), which `go build` links in when it is present. Without it FlyClip still builds
+// and runs. Set FLYCLIP_VERSION to the version being built first.
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --file-version $FLYCLIP_VERSION --product-version $FLYCLIP_VERSION
+
 func main() {
 	loc, locErr := NewDefaultLocalizer()
 	if locErr != nil {

@@ -1,0 +1,27 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0409": "icon.png"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0409": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "Ruslan Iskov",
+            "FileDescription": "FlyClip - clipboard sync with Android",
+            "InternalName": "FlyClip",
+            "LegalCopyright": "Copyright (c) 2026 Ruslan Iskov. MIT License.",
+            "OriginalFilename": "FlyClip.exe",
+            "ProductName": "FlyClip"
+          }
+        }
+      }
+    }
+  }
+}
