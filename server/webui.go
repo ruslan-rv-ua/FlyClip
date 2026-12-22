@@ -33,6 +33,24 @@ type LANPortSwitcher interface {
 	SwitchPort(newPort int, commitFn func() error) (rebound bool, err error)
 }
 
+// AutostartSwitch abstracts the "start with Windows" entry for WebUIServer.
+type AutostartSwitch interface {
+	Enabled() (bool, error)
+	SetEnabled(on bool) error
+}
+
+// noAutostart stands in when WebUIConfig has no AutostartSwitch, so nothing reaches the registry.
+type noAutostart struct{}
+
+func (noAutostart) Enabled() (bool, error) { return false, nil }
+
+func (noAutostart) SetEnabled(on bool) error {
+	if on {
+		return errors.New("autostart is not available")
+	}
+	return nil
+}
+
 // WebUIConfig configures the localhost-only settings Web UI server.
 type WebUIConfig struct {
 	Store             *ConfigStore
@@ -45,6 +63,7 @@ type WebUIConfig struct {
 	DetectNetwork     func() LANNetworkInfo
 	OpenFolder        func(dir string) error
 	OnLanguageChanged func()
+	Autostart         AutostartSwitch
 	OnExit            func()                   // Shuts FlyClip down, like Exit in the tray menu.
 	ExtraRoutes       func(mux *http.ServeMux) // Extension seam for extra local routes.
 }
@@ -62,6 +81,7 @@ type WebUIServer struct {
 	openFolder        func(dir string) error
 	onLanguageChanged func()
 	onExit            func()
+	autostart         AutostartSwitch
 	csrfToken         string
 	tmpl              *template.Template
 	logTmpl           *template.Template
@@ -119,6 +139,8 @@ type webUITextView struct {
 	TokenHint             string
 	TokenRegenerate       string
 	TokenShortWarning     string
+	StartWithWindowsLabel string
+	StartWithWindowsHint  string
 	OpenUIOnStartLabel    string
 	VerboseLogLabel       string
 	VerboseLogHint        string
@@ -270,12 +292,13 @@ func (s *WebUIServer) translateHelp(langPref string, blocks []helpBlock) []helpB
 }
 
 type webUIFormView struct {
-	LANPort       string
-	Token         string
-	OpenUIOnStart bool
-	VerboseLog    bool
-	ConfirmExit   bool
-	Language      string
+	LANPort          string
+	Token            string
+	StartWithWindows bool
+	OpenUIOnStart    bool
+	VerboseLog       bool
+	ConfirmExit      bool
+	Language         string
 }
 
 type webUIPageData struct {
@@ -380,6 +403,9 @@ type settingsAPIResponse struct {
 	Reload        bool    `json:"reload,omitempty"`
 	PairingClosed bool    `json:"pairing_closed,omitempty"`
 	Config        *Config `json:"config,omitempty"`
+	// AutostartOn is the real state in Windows after the save.
+	AutostartOn     bool `json:"autostart_on"`
+	AutostartFailed bool `json:"autostart_failed,omitempty"`
 }
 
 type pairingAPIResponse struct {
@@ -459,6 +485,10 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 			return nil, fmt.Errorf("init default pairing service: %w", err)
 		}
 	}
+	autostart := cfg.Autostart
+	if autostart == nil {
+		autostart = noAutostart{}
+	}
 	ver := strings.TrimSpace(cfg.Version)
 	if ver == "" {
 		ver = "dev"
@@ -476,6 +506,7 @@ func NewWebUIServer(cfg WebUIConfig) (*WebUIServer, error) {
 		openFolder:        openFolder,
 		onLanguageChanged: cfg.OnLanguageChanged,
 		onExit:            cfg.OnExit,
+		autostart:         autostart,
 		csrfToken:         csrfToken,
 		tmpl:              tmpl,
 		logTmpl:           logTmpl,
@@ -585,12 +616,13 @@ func (s *WebUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form := webUIFormView{
-		LANPort:       strconv.Itoa(cfg.LANPort),
-		Token:         cfg.Token,
-		OpenUIOnStart: cfg.OpenUIOnStart,
-		VerboseLog:    cfg.VerboseLog,
-		ConfirmExit:   cfg.ConfirmExit,
-		Language:      cfg.Language,
+		LANPort:          strconv.Itoa(cfg.LANPort),
+		Token:            cfg.Token,
+		StartWithWindows: s.autostartEnabled(),
+		OpenUIOnStart:    cfg.OpenUIOnStart,
+		VerboseLog:       cfg.VerboseLog,
+		ConfirmExit:      cfg.ConfirmExit,
+		Language:         cfg.Language,
 	}
 	s.renderIndex(w, http.StatusOK, cfg.Language, form, selectedIP, flashMsg, isErr)
 }
@@ -814,12 +846,13 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 	newToken, err := GenerateToken()
 	if err != nil {
 		s.renderIndex(w, http.StatusInternalServerError, cfg.Language, webUIFormView{
-			LANPort:       strconv.Itoa(cfg.LANPort),
-			Token:         cfg.Token,
-			OpenUIOnStart: cfg.OpenUIOnStart,
-			VerboseLog:    cfg.VerboseLog,
-			ConfirmExit:   cfg.ConfirmExit,
-			Language:      cfg.Language,
+			LANPort:          strconv.Itoa(cfg.LANPort),
+			Token:            cfg.Token,
+			StartWithWindows: s.autostartEnabled(),
+			OpenUIOnStart:    cfg.OpenUIOnStart,
+			VerboseLog:       cfg.VerboseLog,
+			ConfirmExit:      cfg.ConfirmExit,
+			Language:         cfg.Language,
 		}, "", s.localizer.T(cfg.Language, "ui.err_save_failed"), true)
 		return
 	}
@@ -833,12 +866,13 @@ func (s *WebUIServer) handleGenerateTokenPreview(w http.ResponseWriter, r *http.
 		langPref = cfg.Language
 	}
 	form := webUIFormView{
-		LANPort:       lanPortStr,
-		Token:         newToken,
-		OpenUIOnStart: r.FormValue("open_ui_on_start") != "",
-		VerboseLog:    r.FormValue("verbose_log") != "",
-		ConfirmExit:   r.FormValue("confirm_exit") != "",
-		Language:      langPref,
+		LANPort:          lanPortStr,
+		Token:            newToken,
+		StartWithWindows: r.FormValue("start_with_windows") != "",
+		OpenUIOnStart:    r.FormValue("open_ui_on_start") != "",
+		VerboseLog:       r.FormValue("verbose_log") != "",
+		ConfirmExit:      r.FormValue("confirm_exit") != "",
+		Language:         langPref,
 	}
 	s.renderIndex(w, http.StatusOK, cfg.Language, form, "", s.localizer.T(cfg.Language, "ui.msg_token_regenerated"), false)
 }
@@ -880,6 +914,7 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	startWithWindows := r.FormValue("start_with_windows") != ""
 	openUIOnStart := r.FormValue("open_ui_on_start") != ""
 	verboseLog := r.FormValue("verbose_log") != ""
 	confirmExit := r.FormValue("confirm_exit") != ""
@@ -892,6 +927,7 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		updated, saveErr = s.store.Update(func(c *Config) error {
 			c.LANPort = newPort
 			c.Token = newToken
+			c.StartWithWindows = startWithWindows
 			c.OpenUIOnStart = openUIOnStart
 			c.VerboseLog = verboseLog
 			c.ConfirmExit = confirmExit
@@ -916,15 +952,21 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		s.logger.InfoAlwaysf("settings: verbose diagnostic logging disabled")
 	}
 	s.logger.Infof(
-		"settings: saved (lan_port=%d, rebound=%t, token_changed=%t, open_ui_on_start=%t, verbose_log=%t, confirm_exit=%t, language=%q)",
+		"settings: saved (lan_port=%d, rebound=%t, token_changed=%t, start_with_windows=%t, open_ui_on_start=%t, verbose_log=%t, confirm_exit=%t, language=%q)",
 		updated.LANPort,
 		rebound,
 		cur.Token != updated.Token,
+		updated.StartWithWindows,
 		updated.OpenUIOnStart,
 		updated.VerboseLog,
 		updated.ConfirmExit,
 		updated.Language,
 	)
+
+	autostartErr := s.autostart.SetEnabled(startWithWindows)
+	if autostartErr != nil {
+		s.logger.Errorf("settings: failed to change autostart (on=%t): %v", startWithWindows, autostartErr)
+	}
 
 	langChanged := cur.Language != updated.Language || oldResolvedLang != newResolvedLang
 	if langChanged && s.onLanguageChanged != nil {
@@ -947,18 +989,41 @@ func (s *WebUIServer) handleSaveSettings(w http.ResponseWriter, r *http.Request)
 		successMsg = successMsg + " " + s.localizer.T(updated.Language, "ui.msg_pairing_closed_by_config")
 	}
 
+	if autostartErr != nil {
+		key := "ui.err_autostart"
+		if errors.Is(autostartErr, errAutostartPathTooLong) {
+			key = "ui.err_autostart_path"
+		}
+		successMsg = successMsg + " " + s.localizer.T(updated.Language, key)
+	}
+
 	if wantsJSON {
 		writeJSONResponse(w, http.StatusOK, settingsAPIResponse{
-			OK:            true,
-			Message:       successMsg,
-			Reload:        oldResolvedLang != newResolvedLang,
-			PairingClosed: pairingClosed,
-			Config:        &updated,
+			OK:              true,
+			Message:         successMsg,
+			Reload:          oldResolvedLang != newResolvedLang,
+			PairingClosed:   pairingClosed,
+			Config:          &updated,
+			AutostartOn:     s.autostartEnabled(),
+			AutostartFailed: autostartErr != nil,
 		})
 		return
 	}
 
-	http.Redirect(w, r, "/?status="+url.QueryEscape(successMsg), http.StatusSeeOther)
+	param := "status"
+	if autostartErr != nil {
+		param = "error"
+	}
+	http.Redirect(w, r, "/?"+param+"="+url.QueryEscape(successMsg), http.StatusSeeOther)
+}
+
+// autostartEnabled reads the state from Windows each time: the user can also change it there.
+func (s *WebUIServer) autostartEnabled() bool {
+	on, err := s.autostart.Enabled()
+	if err != nil {
+		s.logger.Errorf("webui: failed to read the autostart state: %v", err)
+	}
+	return on
 }
 
 func (s *WebUIServer) respondSettingsError(w http.ResponseWriter, r *http.Request, wantsJSON bool, statusCode int, message string) {
@@ -1038,6 +1103,8 @@ func (s *WebUIServer) renderIndex(w http.ResponseWriter, statusCode int, langPre
 		TokenHint:             s.localizer.T(langPref, "ui.token_hint"),
 		TokenRegenerate:       s.localizer.T(langPref, "ui.token_regenerate"),
 		TokenShortWarning:     s.localizer.T(langPref, "ui.token_short_warning"),
+		StartWithWindowsLabel: s.localizer.T(langPref, "ui.start_with_windows_label"),
+		StartWithWindowsHint:  s.localizer.T(langPref, "ui.start_with_windows_hint"),
 		OpenUIOnStartLabel:    s.localizer.T(langPref, "ui.open_ui_on_start_label"),
 		VerboseLogLabel:       s.localizer.T(langPref, "ui.verbose_log_label"),
 		VerboseLogHint:        s.localizer.T(langPref, "ui.verbose_log_hint"),

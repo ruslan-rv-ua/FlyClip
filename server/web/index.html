@@ -376,6 +376,20 @@
             </div>
 
             <div class="form-options">
+              <div class="checkbox-option">
+                <div class="checkbox-card">
+                  <input
+                    id="start-with-windows"
+                    name="start_with_windows"
+                    type="checkbox"
+                    value="1"
+                    aria-describedby="start-with-windows-hint"
+                    {{if .Form.StartWithWindows}}checked{{end}}>
+                  <label for="start-with-windows">{{.T.StartWithWindowsLabel}}</label>
+                </div>
+                <p id="start-with-windows-hint" class="hint checkbox-hint">{{.T.StartWithWindowsHint}}</p>
+              </div>
+
               <div class="checkbox-card">
                 <input
                   id="open-ui-on-start"

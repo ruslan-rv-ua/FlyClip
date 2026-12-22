@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - An **Exit FlyClip** button at the top of the settings page. It closes FlyClip just like **Exit** in the tray menu, so you no longer have to look for the tray icon. Afterwards the page says that FlyClip is closed and that you can close the tab.
 - A **Confirm exit** setting, on by default: the button first asks whether to close FlyClip, because the clipboard exchange with your phone stops until you start it again. Turn the setting off to exit at once. **Exit** in the tray menu never asks.
+- A **Start FlyClip with Windows** setting, off by default: FlyClip starts when you sign in, without opening the browser. It keeps working after updates, also with Scoop. If you move the FlyClip folder, start the program once from its new place. Turning the setting off removes the entry from Windows completely; do that before you delete FlyClip.
 
 ### Removed
 

@@ -81,6 +81,15 @@ scoop update flyclip
 
 Start FlyClip again from the Start Menu.
 
+### Start with Windows
+
+To have FlyClip start whenever you sign in to Windows, tick **Start FlyClip with Windows** on the settings page and press **Save settings**. It is off by default. FlyClip then starts quietly in the system tray and does not open the browser, even if **Open settings Web UI automatically when FlyClip starts** is on.
+
+- **After an update** it keeps working, also with Scoop.
+- **If you move the FlyClip folder,** start the program once from its new place, and it corrects the path itself. Until then Windows cannot start it.
+- **Before you delete FlyClip** or run `scoop uninstall flyclip`, clear the setting and save. That removes the entry from Windows completely.
+- If you turn FlyClip off in the **Startup apps** list of Task Manager, the setting shows as off here too.
+
 ## Windows Defender Firewall
 
 FlyClip uses **one LAN TCP port** (default `8765`) for both clipboard sync and the optional 5-minute Wi-Fi plugin download. The settings Web UI (`127.0.0.1:8766`) is loopback-only and never needs a firewall rule.
@@ -134,9 +143,9 @@ You do **not** need to delete FlyClip in SandFly before updating: importing a ne
 
 ## What gets written where
 
-- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, `open_ui_on_start`, `verbose_log`, and `confirm_exit` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip logs the failure, reports the error in a dialog, and refuses to overwrite your file.
+- **`data\config.json` beside `FlyClip.exe`** — JSON file storing `lan_port`, `ui_port`, `token`, `language`, `start_with_windows`, `open_ui_on_start`, `verbose_log`, and `confirm_exit` (written atomically via a temporary file inside `data\`). If `config.json` is corrupted, FlyClip logs the failure, reports the error in a dialog, and refuses to overwrite your file.
 - **`data\flyclip.log` (and `data\flyclip.log.old`)** — portable activity log capped at 256 KiB with rotation to `flyclip.log.old`. Errors and warnings are always recorded; enabling **Verbose log (for diagnostics)** in settings temporarily adds connection events, token/PIN check outcomes, and payload byte sizes (and bakes the verbose flag into personalized `flyclip.lua` downloads so re-importing the plugin writes detailed steps to SandFly's log as well). You can open the log directly from the tray menu (**Open log**) or view it on the localhost Web UI **Activity log** page (`127.0.0.1`: last 300 entries newest-first, **Errors only** filter, **Copy**, and **Open log folder**). Clipboard contents, access tokens, and Wi-Fi pairing PINs are never written to logs.
-- **Nothing in `%APPDATA%`, `%LOCALAPPDATA%`, or the Windows registry.** FlyClip writes zero files or registry keys outside its own `data\` directory.
+- **Nothing in `%APPDATA%`, `%LOCALAPPDATA%`, or, by default, the Windows registry.** FlyClip writes zero files or registry keys outside its own `data\` directory, with one exception that you turn on yourself: **Start FlyClip with Windows** adds a `FlyClip` value to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Turning the setting off removes it.
 - **Operating-system and package-manager state (not written by FlyClip):** Windows Defender Firewall stores any inbound rule you allow; Scoop stores its app installation under `~\scoop\apps\flyclip`, a Start Menu shortcut, and the persisted `~\scoop\persist\flyclip\data` junction.
 
 ## Building and testing from source

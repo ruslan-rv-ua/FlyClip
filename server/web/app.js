@@ -11,6 +11,7 @@
   const regenerateBtn = document.getElementById("regenerate-token-btn");
   const csrfInput = document.getElementById("csrf-token");
   const saveBtn = document.getElementById("save-btn");
+  const startWithWindows = document.getElementById("start-with-windows");
 
   const pluginCard = document.querySelector(".card-plugin");
   const pluginIPSelect = document.getElementById("plugin-ip");
@@ -248,17 +249,21 @@
         if (data.config && exitForm) {
           exitForm.setAttribute("data-confirm", data.config.confirm_exit ? "1" : "0");
         }
+        if (startWithWindows) {
+          startWithWindows.checked = Boolean(data.autostart_on);
+        }
         if (data.pairing_closed) {
           hidePairing();
         }
         if (data.reload) {
           const url = new URL(window.location.href);
-          url.searchParams.set("status", data.message || "");
+          url.searchParams.delete("status");
           url.searchParams.delete("error");
+          url.searchParams.set(data.autostart_failed ? "error" : "status", data.message || "");
           window.location.assign(url.toString());
           return;
         }
-        announceStatus(data.message || "", false);
+        announceStatus(data.message || "", Boolean(data.autostart_failed));
       } catch (_) {
         announceStatus(msg.requestFailed || "Error", true);
       } finally {

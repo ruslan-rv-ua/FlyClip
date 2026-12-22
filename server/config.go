@@ -30,6 +30,9 @@ type Config struct {
 	OpenUIOnStart bool   `json:"open_ui_on_start"`
 	VerboseLog    bool   `json:"verbose_log"`
 	ConfirmExit   bool   `json:"confirm_exit"` // on when missing from the file, see LoadOrCreateConfig
+	// StartWithWindows records that autostart was turned on in this copy of FlyClip, see
+	// Autostart.RepairPath. Whether it is on now, only the registry knows.
+	StartWithWindows bool `json:"start_with_windows"`
 }
 
 // Validate checks that configuration fields have safe, usable values.

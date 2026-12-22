@@ -96,6 +96,8 @@ func TestE2E(t *testing.T) {
 
 	t.Run("web_ui_exit", func(t *testing.T) { runWebUIExitTests(t, baseDir) })
 
+	t.Run("autostart", func(t *testing.T) { runAutostartTests(t, baseDir) })
+
 	t.Run("no_traces", func(t *testing.T) {
 		after := takeTraceSnapshot(t)
 		checkNoNewTraces(t, before, after)
@@ -141,10 +143,10 @@ func removeAllRetry(dir string) error {
 	return lastErr
 }
 
-func buildFlyClip(t *testing.T, out string) {
+func buildFlyClip(t *testing.T, out string, extraLDFlags ...string) {
 	t.Helper()
 	cmd := exec.Command("go", "build",
-		"-ldflags", "-s -w -H windowsgui -X main.version=e2e",
+		"-ldflags", strings.Join(append([]string{"-s -w -H windowsgui -X main.version=e2e"}, extraLDFlags...), " "),
 		"-o", out, "./server")
 	cmd.Dir = repoRoot(t)
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
