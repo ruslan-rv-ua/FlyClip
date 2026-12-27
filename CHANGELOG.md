@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-23
+## [0.2.1] - 2026-12-27
 
 The plugin itself has not changed since FlyClip 0.2.0. If you already use the plugin from that version, you do not need to transfer it to your phone again.
 
