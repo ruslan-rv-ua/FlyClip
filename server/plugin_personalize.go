@@ -52,13 +52,13 @@ func personalizePluginTemplate(tmpl string, loc *Localizer, params PluginPersona
 	if loc == nil {
 		return "", errors.New("personalize plugin: localizer is required")
 	}
-	if params.Port < 1 || params.Port > 65535 {
+	if !validPort(params.Port) {
 		return "", fmt.Errorf("personalize plugin: invalid port %d", params.Port)
 	}
-	token := strings.TrimSpace(params.Token)
-	if token == "" {
-		return "", errors.New("personalize plugin: token must not be empty")
+	if err := checkToken(params.Token); err != nil {
+		return "", fmt.Errorf("personalize plugin: %w", err)
 	}
+	token := cleanToken(params.Token)
 
 	host := strings.TrimSpace(params.Host)
 	normalized := strings.ReplaceAll(tmpl, "\r\n", "\n")

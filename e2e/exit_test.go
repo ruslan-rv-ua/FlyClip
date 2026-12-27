@@ -3,11 +3,13 @@
 package e2e
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +62,34 @@ func runWebUIExitTests(t *testing.T, baseDir string) {
 	}
 	assertStillWorks("the question")
 
+	// Phones keep the port before the change and the one after it busy, the browser holds a
+	// connection without asking for anything, and one more port change comes together with the exit.
+	addrs := []string{in.lanAddr(), strings.TrimPrefix(in.uiBase(), "http://")}
+	connectBusyPhones(t, in)
+	in.cfg.LANPort = freeTCPPort(t)
+	updateSettingsViaWebUI(t, in.uiBase(), csrf, in.cfg.LANPort, in.cfg.Token, in.cfg.Language)
+	connectBusyPhones(t, in)
+	browser, err := net.DialTimeout("tcp", addrs[1], time.Second)
+	if err != nil {
+		t.Fatalf("connect to the settings page: %v", err)
+	}
+	defer browser.Close()
+	lastPort := freeTCPPort(t)
+	addrs = append(addrs, in.lanAddr(), fmt.Sprintf("127.0.0.1:%d", lastPort))
+	go func() {
+		// The answer does not matter: FlyClip may be gone before it is ready.
+		resp, err := noKeepAliveClient().PostForm(in.uiBase()+"/settings", url.Values{
+			"csrf_token": {csrf},
+			"lan_port":   {strconv.Itoa(lastPort)},
+			"token":      {in.cfg.Token},
+			"language":   {in.cfg.Language},
+		})
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+
+	started := time.Now()
 	if status, body := postExit(url.Values{"csrf_token": {csrf}, "confirmed": {"1"}}); status != http.StatusOK || !strings.Contains(body, "FlyClip is closed.") {
 		t.Fatalf("confirmed POST /exit: status %d\n%s", status, truncate(body, 200))
 	}
@@ -68,10 +98,14 @@ func runWebUIExitTests(t *testing.T, baseDir string) {
 		if in.err != nil {
 			t.Fatalf("FlyClip did not exit cleanly: %v", in.err)
 		}
-	case <-time.After(ioTimeout):
-		t.Fatal("FlyClip is still running after the exit")
+		t.Logf("the exit took %s", time.Since(started).Round(time.Millisecond))
+	case <-time.After(time.Until(started.Add(5 * time.Second))):
+		t.Fatal("FlyClip is still running 5 seconds after the exit")
 	}
-	for _, addr := range []string{in.lanAddr(), strings.TrimPrefix(in.uiBase(), "http://")} {
+	if port := readConfig(t, dir).LANPort; port != in.cfg.LANPort && port != lastPort {
+		t.Errorf("LAN port in config.json after the exit = %d, want %d or %d", port, in.cfg.LANPort, lastPort)
+	}
+	for _, addr := range addrs {
 		if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			_ = conn.Close()
 			t.Errorf("%s still accepts connections after the exit", addr)

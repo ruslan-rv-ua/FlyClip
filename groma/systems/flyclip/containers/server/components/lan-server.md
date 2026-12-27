@@ -8,13 +8,11 @@ groma:
   code:
     - scanner: go
       file: server/lan.go
-    - scanner: go
-      file: server/lan_manager.go
   technology: Go, TCP, Win32 Clipboard
 description: LAN TCP listener for encrypted clipboard exchanges, with hot port rebinding
 ---
 
-Supervises the single LAN TCP listener and handles concurrent connections. Peeks at the first bytes to tell a clipboard exchange from an HTTP request. An exchange has two encrypted steps on one connection, each with 5 seconds and up to 1 MiB of JSON: a ping, then a get or set of the Windows clipboard (Win32 CF_UNICODETEXT in server/clipboard_windows.go, outside the Go scanner's linux/amd64 context). A frame that decrypts proves that the client knows the access token. Requests without encryption are refused, and the answers to them carry only an error. HTTP traffic gets 403 Forbidden unless the optional pairing handler is registered. Supports atomic hot-rebind when lan_port changes without dropping the existing listener on bind failure.
+Supervises the single LAN TCP listener and handles concurrent connections. Peeks at the first bytes to tell a clipboard exchange from an HTTP request. An exchange has two encrypted steps on one connection, each with 5 seconds and up to 1 MiB of JSON: a ping, then a get or set of the Windows clipboard (Win32 CF_UNICODETEXT in server/clipboard_windows.go, outside the Go scanner's linux/amd64 context). A frame that decrypts proves that the client knows the access token. Requests without encryption are refused, and the answers to them carry only an error. HTTP requests go to the Wi-Fi pairing handler, which answers 403 Forbidden unless a transfer is active. When lan_port changes, it opens the new port, saves the settings and only then closes the old one, so a busy port or a failed save leaves the old port open. Connections to the old port are served to their end by the same code, and nothing waits for them. After an unexpected accept error it keeps trying on the same port.
 
 ## Relationships
 

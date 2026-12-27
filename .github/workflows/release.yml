@@ -116,6 +116,8 @@ jobs:
       - name: Test
         env:
           FLYCLIP_REQUIRE_LUA: 1
+          # The runner image has Microsoft Edge, which checks the scripts of the settings page.
+          FLYCLIP_REQUIRE_BROWSER: 1
         run: go test -count=1 ./...
 
       - name: Build

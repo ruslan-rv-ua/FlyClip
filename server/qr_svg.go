@@ -55,9 +55,14 @@ func qrCodeToSVG(size int, black func(x, y int) bool) string {
 	return b.String()
 }
 
+// pairingPhoneURL is the address of the page that the user opens on the phone to get the plugin.
+func pairingPhoneURL(ip string, lanPort int) string {
+	return fmt.Sprintf("http://%s:%d", ip, lanPort)
+}
+
 // pairingPhoneQRURL is the address encoded in the Wi-Fi transfer QR code: the phone page on the LAN
 // port with the one-time code prefilled through ?pin=. Opening it only fills in the form; the file
 // is still sent only after the form button is pressed (POST), so camera previews cannot use it up.
 func pairingPhoneQRURL(ip string, lanPort int, pin string) string {
-	return fmt.Sprintf("http://%s:%d/?pin=%s", ip, lanPort, url.QueryEscape(pin))
+	return pairingPhoneURL(ip, lanPort) + "/?pin=" + url.QueryEscape(pin)
 }

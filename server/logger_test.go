@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -169,7 +171,7 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 	})
 
 	cb := &mockClipboard{}
-	addr, _ := startTestLANServer(t, LANServerConfig{
+	addr, lan := startTestLANServer(t, LANServerConfig{
 		TokenProvider: func() string { return validToken },
 		Clipboard:     cb,
 		Logger:        logger,
@@ -251,6 +253,12 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 		t.Fatalf("valid PIN status = %d, want 200", recOK.Code)
 	}
 
+	// An exchange is logged after its answer, so let the server finish all of them first.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := lan.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
 	rawLogBytes, err := os.ReadFile(LogPath(dataDir))
 	if err != nil {
 		t.Fatalf("ReadFile(flyclip.log): %v", err)
@@ -267,8 +275,10 @@ func TestLANAndPairingLogsNeverLeakClipboardTokenOrPIN(t *testing.T) {
 		wrongPIN,
 		urlQuerySecret,
 	}
+	// The random port of a connection may have the digits of a PIN.
+	searched := regexp.MustCompile(`127\.0\.0\.1:\d{1,5}\b`).ReplaceAllString(fullLog, "127.0.0.1:port")
 	for _, secret := range forbidden {
-		if strings.Contains(fullLog, secret) {
+		if strings.Contains(searched, secret) {
 			t.Errorf("PRIVACY VIOLATION: log contains secret %q!\nLog:\n%s", secret, fullLog)
 		}
 	}

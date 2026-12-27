@@ -218,7 +218,7 @@ func TestWebUIWarnsWithoutNetworkAddress(t *testing.T) {
 				`<h2 id="plugin-heading">`,
 				warningID,
 				text,
-				`id="download-plugin-link"`,
+				`id="download-plugin-btn"`,
 				describedBy,
 				`id="pairing-start-btn"`,
 				describedBy,
@@ -284,11 +284,11 @@ func TestWebUISaveSettingsAndShortTokenWarning(t *testing.T) {
 		t.Fatalf("POST /settings status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	var resp settingsAPIResponse
+	var resp actionAnswer
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode JSON response: %v", err)
 	}
-	if !resp.OK || !resp.Reload {
+	if !resp.OK || resp.Reload == "" {
 		t.Fatalf("expected ok=true reload=true, got %+v", resp)
 	}
 	if langChangedCalls != 1 {
@@ -357,6 +357,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty token status = %d, want 400", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"field":"token"`) {
+		t.Errorf("error must name the field token: %s", rec.Body.String())
+	}
 
 	// Port equal to UI port.
 	form.Set("token", "good-token")
@@ -368,6 +371,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	ui.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("lan_port == ui_port status = %d, want 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"field":"lan_port"`) {
+		t.Errorf("error must name the field lan_port: %s", rec.Body.String())
 	}
 
 	// Busy LAN port rollback.
@@ -381,6 +387,9 @@ func TestWebUISaveSettingsValidationAndCSRF(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("busy port status = %d, want 409", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"field":"lan_port"`) {
+		t.Errorf("error must name the field lan_port: %s", rec.Body.String())
+	}
 	if store.Get() != orig {
 		t.Fatalf("config was modified despite failed validations: got %+v, want %+v", store.Get(), orig)
 	}
@@ -390,14 +399,14 @@ func TestWebUIRegenerateTokenDoesNotAutoSave(t *testing.T) {
 	ui, store := newTestWebUI(t, "en", nil)
 	origToken := store.Token()
 
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/token/generate", nil)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/token/preview", nil)
 	req.Header.Set("X-CSRF-Token", ui.CSRFToken())
 	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()
 	ui.Handler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /api/token/generate status = %d, want 200", rec.Code)
+		t.Fatalf("POST /token/preview status = %d, want 200", rec.Code)
 	}
 	var payload struct {
 		OK    bool   `json:"ok"`
@@ -443,7 +452,15 @@ func TestWebUIBindsExclusivelyToLoopback(t *testing.T) {
 func TestWebUIStaticAssetsAndNoJSFallbacks(t *testing.T) {
 	ui, store := newTestWebUI(t, "en", nil)
 
-	for _, asset := range []string{"/static/style.css", "/static/app.js"} {
+	scripts, err := fs.Glob(embeddedWebFS, "web/*.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := []string{"/static/style.css"}
+	for _, script := range scripts {
+		assets = append(assets, "/static/"+strings.TrimPrefix(script, "web/"))
+	}
+	for _, asset := range assets {
 		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+asset, nil)
 		rec := httptest.NewRecorder()
 		ui.Handler().ServeHTTP(rec, req)
@@ -463,8 +480,8 @@ func TestWebUIStaticAssetsAndNoJSFallbacks(t *testing.T) {
 	prevReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	prevRec := httptest.NewRecorder()
 	ui.Handler().ServeHTTP(prevRec, prevReq)
-	if prevRec.Code != http.StatusOK {
-		t.Fatalf("POST /token/preview status = %d, want 200", prevRec.Code)
+	if prevRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /token/preview status = %d, want 303", prevRec.Code)
 	}
 	if store.Token() != origToken {
 		t.Fatal("POST /token/preview mutated store token")
@@ -550,8 +567,8 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 		`id="plugin-ip"`,
 		`id="plugin-token-note"`,
 		`aria-describedby="plugin-token-note"`,
-		`href="/download/flyclip.lua"`,
-		`action="/pairing/start"`,
+		`action="/download/flyclip.lua"`,
+		`formaction="/pairing/start"`,
 	} {
 		if !strings.Contains(idxBody, want) {
 			t.Errorf("GET / HTML missing %q", want)
@@ -559,33 +576,35 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	}
 
 	// Downloading the plugin to the PC is the main action: it comes first and is the highlighted button.
-	downloadIdx := strings.Index(idxBody, `id="download-plugin-link" class="btn btn-primary"`)
+	downloadIdx := strings.Index(idxBody, `id="download-plugin-btn" class="btn btn-primary"`)
 	wifiIdx := strings.Index(idxBody, `id="pairing-start-btn" class="btn btn-secondary"`)
 	if downloadIdx < 0 || wifiIdx < 0 || downloadIdx > wifiIdx {
 		t.Errorf("want highlighted PC download before Wi-Fi transfer, got positions download=%d wifi=%d", downloadIdx, wifiIdx)
 	}
 
 	// Start pairing without CSRF must fail with 403.
-	noCSRF := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/pairing/start", nil)
+	noCSRF := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/pairing/start", nil)
+	noCSRF.Header.Set("Accept", "application/json")
 	noCSRFRec := httptest.NewRecorder()
 	ui.Handler().ServeHTTP(noCSRFRec, noCSRF)
 	if noCSRFRec.Code != http.StatusForbidden {
-		t.Fatalf("POST /api/pairing/start without CSRF status = %d, want 403", noCSRFRec.Code)
+		t.Fatalf("POST /pairing/start without CSRF status = %d, want 403", noCSRFRec.Code)
 	}
 
 	// Start pairing via JSON API with CSRF.
-	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/api/pairing/start", nil)
+	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8766/pairing/start", nil)
 	startReq.Header.Set("X-CSRF-Token", ui.CSRFToken())
+	startReq.Header.Set("Accept", "application/json")
 	startRec := httptest.NewRecorder()
 	ui.Handler().ServeHTTP(startRec, startReq)
 	if startRec.Code != http.StatusOK {
-		t.Fatalf("POST /api/pairing/start status = %d, body = %s", startRec.Code, startRec.Body.String())
+		t.Fatalf("POST /pairing/start status = %d, body = %s", startRec.Code, startRec.Body.String())
 	}
-	var startResp pairingAPIResponse
+	var startResp pairingView
 	if err := json.Unmarshal(startRec.Body.Bytes(), &startResp); err != nil {
 		t.Fatalf("decode start response: %v", err)
 	}
-	if !startResp.OK || !startResp.Status.Active || !isFourDigitPIN(startResp.Status.PIN) || startResp.URL != "http://192.168.1.42:8765" {
+	if !startResp.Status.Active || !isFourDigitPIN(startResp.Status.PIN) || startResp.URL != "http://192.168.1.42:8765" {
 		t.Fatalf("unexpected start response: %+v", startResp)
 	}
 
@@ -605,7 +624,7 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	if saveLangRec.Code != http.StatusOK {
 		t.Fatalf("save language status = %d", saveLangRec.Code)
 	}
-	var saveLangResp settingsAPIResponse
+	var saveLangResp actionAnswer
 	_ = json.Unmarshal(saveLangRec.Body.Bytes(), &saveLangResp)
 	if saveLangResp.PairingClosed || !ui.pairing.Status().Active {
 		t.Fatalf("changing only language/open_ui_on_start must keep pairing active: %+v", saveLangResp)
@@ -623,7 +642,7 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	saveTokReq.Header.Set("Accept", "application/json")
 	saveTokRec := httptest.NewRecorder()
 	ui.Handler().ServeHTTP(saveTokRec, saveTokReq)
-	var saveTokResp settingsAPIResponse
+	var saveTokResp actionAnswer
 	_ = json.Unmarshal(saveTokRec.Body.Bytes(), &saveTokResp)
 	if !saveTokResp.PairingClosed || ui.pairing.Status().Active {
 		t.Fatalf("changing token must auto-close active pairing session: %+v", saveTokResp)
@@ -652,6 +671,46 @@ func TestWebUIPairingControlsARIAAndConfigInvalidation(t *testing.T) {
 	ui.Handler().ServeHTTP(fCancelRec, fCancelReq)
 	if fCancelRec.Code != http.StatusSeeOther || ui.pairing.Status().Active {
 		t.Fatalf("no-JS POST /pairing/cancel code=%d active=%v", fCancelRec.Code, ui.pairing.Status().Active)
+	}
+}
+
+// Enter in a form field presses the first submit button of the form, with and without JavaScript.
+// It must save the settings, not replace the access token.
+func TestWebUIEnterSavesSettings(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+	body := getWebUIPage(t, ui, "/")
+	_, form, found := strings.Cut(body, `<form id="settings-form" method="post" action="/settings"`)
+	if !found {
+		t.Fatal("settings form not found")
+	}
+	form, _, _ = strings.Cut(form, "</form>")
+	_, first, found := strings.Cut(form, `<button type="submit"`)
+	if !found {
+		t.Fatal("settings form has no submit button")
+	}
+	first, _, _ = strings.Cut(first, ">")
+	if strings.Contains(first, "formaction") {
+		t.Errorf("the first submit button sends the form elsewhere: %s", first)
+	}
+	// Hidden: no extra Tab stop and nothing new for screen readers.
+	if !strings.HasSuffix(first, " hidden") {
+		t.Errorf("the default submit button must be hidden: %s", first)
+	}
+}
+
+// app.js fills these when the server rejects a value; the description ties the text to the field.
+func TestWebUIFieldErrorsAreTiedToFields(t *testing.T) {
+	ui, _ := newTestWebUI(t, "uk", nil)
+	body := getWebUIPage(t, ui, "/")
+	for _, want := range []string{
+		`aria-describedby="lan-port-error lan-port-hint"`,
+		`<p id="lan-port-error" class="field-error" hidden></p>`,
+		`aria-describedby="token-error token-hint token-warning-region"`,
+		`<p id="token-error" class="field-error" hidden></p>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / HTML missing %q", want)
+		}
 	}
 }
 
@@ -685,7 +744,7 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 	if tag := openingTag(idle, `<dialog id="pairing-dialog"`); strings.Contains(tag, " open") {
 		t.Errorf("inactive transfer must render the dialog closed: %s", tag)
 	}
-	if tag := openingTag(idle, `<form id="pairing-start-form"`); strings.Contains(tag, "hidden") {
+	if tag := openingTag(idle, `<button type="submit" id="pairing-start-btn"`); strings.Contains(tag, "hidden") {
 		t.Errorf("inactive transfer must show the start button: %s", tag)
 	}
 
@@ -707,7 +766,7 @@ func TestWebUIPairingDialogMarkup(t *testing.T) {
 			t.Errorf("active dialog tag %s missing %q", dialogTag, want)
 		}
 	}
-	if tag := openingTag(active, `<form id="pairing-start-form"`); !strings.Contains(tag, "hidden") {
+	if tag := openingTag(active, `<button type="submit" id="pairing-start-btn"`); !strings.Contains(tag, "hidden") {
 		t.Errorf("active transfer must hide the start button: %s", tag)
 	}
 	if tag := openingTag(active, `<p id="pairing-dialog-desc"`); !strings.Contains(tag, "hidden") {
@@ -768,7 +827,7 @@ func TestWebUIHelpDialogMarkup(t *testing.T) {
 				`<p id="help-intro">`,
 				`<h3>`+tc.start,
 				`<h4>`+tc.pcWay,
-				`<ol><li>`,
+				`<ol>`,
 				`<h4>`+tc.wifiWay,
 				`<h3>`+tc.check,
 				`<h3>`+tc.token,
@@ -799,14 +858,14 @@ func TestWebUIPairingQRCode(t *testing.T) {
 		ui.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8766"+target, nil))
 		return rec
 	}
-	status := func(ip string) pairingAPIResponse {
+	status := func(ip string) pairingView {
 		t.Helper()
 		target := "/api/pairing/status"
 		if ip != "" {
 			target += "?ip=" + url.QueryEscape(ip)
 		}
 		rec := get(target)
-		var resp pairingAPIResponse
+		var resp pairingView
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode status: %v", err)
 		}
